@@ -43,14 +43,23 @@ function handleObj(p) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const d = loadAll();
     const a = p.action;
+    const P = PropertiesService.getScriptProperties();
+    const code = String(p.code || "");
+    const role = code && code === P.getProperty("TEACHER_CODE") ? "teacher"
+               : code && code === P.getProperty("STUDENT_CODE") ? "student" : "";
+    if (a !== "admin" && !role) throw new Error("通行碼錯誤");
+    if (a === "auth") return { ok: true, data: { role: role } };
+    if (role === "student" && (a === "book" || a === "cancelBooking")) throw new Error("學生通行碼不能預約");
+
+    const d = loadAll();
     if (a === "load") return { ok: true, data: d };
 
     if (a === "borrow") {
       p.keyIds.forEach(id => {
         const k = d.keys.find(x => x.id === id);
         if (!k) throw new Error("找不到鑰匙 " + id);
+        if (role === "student" && (p.log.type !== "use" || k.group !== "使用鑰匙")) throw new Error("學生只能借課表使用的使用鑰匙");
         if (k.status === "out") throw new Error(k.name + " 已被 " + k.holder + " 借出");
       });
       d.logs.push(p.log);
@@ -84,6 +93,12 @@ function handleObj(p) {
         if (!TABLES[p.table]) throw new Error("未知資料表");
         d[p.table] = p.rows;
         saveTables(d, [p.table]);
+      }
+      if (p.setCodes) {
+        const t = p.setCodes.teacher || P.getProperty("TEACHER_CODE");
+        const s = p.setCodes.student || P.getProperty("STUDENT_CODE");
+        if (t === s) throw new Error("兩個通行碼不能相同");
+        P.setProperty("TEACHER_CODE", t); P.setProperty("STUDENT_CODE", s);
       }
     }
     else throw new Error("未知動作");
@@ -193,7 +208,7 @@ function setup() {
     ["・鑰匙的「對應場地代碼」填場地代碼，多個用逗號，例如 V14,V15。"],
     ["・借還紀錄、預約：由網站自動寫入，建議只看不改；可用「資料 → 建立篩選器」或樞紐分析表統計。"],
     ["・鑰匙「狀態」若需手動修正：改成「在辦公室」並清空借用教師、紀錄代碼、借出時間。"],
-    ["・管理密碼：擴充功能 → Apps Script → 專案設定 → 指令碼屬性 ADMIN_PIN。"],
+    ["・管理密碼 ADMIN_PIN、教師通行碼 TEACHER_CODE、學生通行碼 STUDENT_CODE：擴充功能 → Apps Script → 專案設定 → 指令碼屬性（也可在網站管理頁修改通行碼）。"],
     ["・檔案 → 版本記錄 可還原任何時間點的資料。"]
   ]);
   h.getRange(1, 1).setFontSize(14).setFontWeight("bold");
@@ -201,6 +216,8 @@ function setup() {
   const s1 = ss.getSheetByName("工作表1") || ss.getSheetByName("Sheet1");
   if (s1 && ss.getSheets().length > 1 && s1.getLastRow() === 0) ss.deleteSheet(s1);
 
-  if (!PropertiesService.getScriptProperties().getProperty("ADMIN_PIN"))
-    PropertiesService.getScriptProperties().setProperty("ADMIN_PIN", "0000");
+  const P = PropertiesService.getScriptProperties();
+  if (!P.getProperty("ADMIN_PIN")) P.setProperty("ADMIN_PIN", "0000");
+  if (!P.getProperty("TEACHER_CODE")) P.setProperty("TEACHER_CODE", "mech1234");
+  if (!P.getProperty("STUDENT_CODE")) P.setProperty("STUDENT_CODE", "stu1234");
 }
