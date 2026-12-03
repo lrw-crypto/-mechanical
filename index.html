@@ -8,7 +8,7 @@
 <script>
 /* ===== 設定：部署 Google Apps Script 後，把網址貼到 API_URL ===== */
 window.APP_CONFIG = {
-  API_URL: "",            // 例：https://script.google.com/macros/s/xxxx/exec ；留空＝單機示範模式（資料只存在這台瀏覽器）
+  API_URL: "https://script.google.com/macros/s/AKfycbyIuxl__QES1eUHfMEKqd9t2EYgyCq6V4Yg3YB-naqOlrUX-Bu_XYXyqfIMf0UQUpT-tg/exec", // 例：https://script.google.com/macros/s/xxxx/exec ；留空＝單機示範模式（資料只存在這台瀏覽器）
   SCHOOL: "機械科",
   TITLE: "實習工場場地管理系統",
   DEFAULT_RETURN: "17:00", // 借用時預設歸還時間
@@ -93,6 +93,12 @@ dialog::backdrop{background:rgba(13,27,52,.45)}
 .dh button{background:none;border:0;color:#fff;font-size:20px;cursor:pointer}
 .db{padding:6px 18px 18px;max-height:72vh;overflow:auto}
 .df{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+#gate{position:fixed;inset:0;background:linear-gradient(160deg,#123a7a,#0d2b5c);z-index:100;display:grid;place-items:center;padding:16px}
+#gate .gbox{background:#fff;border-radius:18px;padding:24px;width:min(380px,100%);text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+#gate .logo{margin:0 auto 10px;width:54px;height:54px;font-size:22px}
+#gate input{text-align:center;font-size:20px;letter-spacing:3px;margin:14px 0 10px}
+.role{font-size:12px;padding:3px 10px;border-radius:99px;background:var(--gold);color:var(--navy);font-weight:700;cursor:pointer;border:0}
+.cls{font-weight:800;color:var(--busy);font-size:15px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1b2433;color:#fff;padding:10px 18px;border-radius:10px;z-index:99;opacity:0;transition:.25s;pointer-events:none}
 .toast.on{opacity:1}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
@@ -118,18 +124,27 @@ dialog::backdrop{background:rgba(13,27,52,.45)}
 </style>
 </head>
 <body>
+<div id="gate" class="hide"><div class="gbox">
+  <div class="logo">機</div>
+  <div style="font-weight:800;font-size:18px" id="gTitle">場地管理系統</div>
+  <div class="meta" style="margin-top:4px">請輸入機械科通行碼<br>老師輸入教師通行碼；實習股長輸入學生通行碼</div>
+  <input type="password" id="gCode" placeholder="通行碼" autocomplete="off" onkeydown="if(event.key==='Enter')login()">
+  <button class="btn p" style="width:100%" onclick="login()">進入</button>
+  <div class="meta" id="gErr" style="color:var(--busy);margin-top:8px"></div>
+</div></div>
 <header>
   <div class="hbar">
     <div class="logo">機</div>
     <div class="htitle"><span id="tSchool"></span>｜<span id="tTitle"></span><small>課表使用・非課表借用・鑰匙借還・設備場地預約</small></div>
     <span class="mode" id="modeTag">單機示範</span>
+    <button class="role hide" id="roleTag" title="登出" onclick="logout()"></button>
   </div>
   <nav id="nav">
     <button data-p="dash" class="on">場地總覽</button>
     <button data-p="mine">歸還／我的借用</button>
     <button data-p="cal">預約行事曆</button>
     <button data-p="logs">借還紀錄</button>
-    <button data-p="admin">管理</button>
+    <button data-p="admin" class="tonly">管理</button>
   </nav>
 </header>
 
@@ -167,7 +182,7 @@ dialog::backdrop{background:rgba(13,27,52,.45)}
     <div class="box">
       <div class="row" style="justify-content:space-between;margin-bottom:10px">
         <div class="row"><button class="btn" onclick="calMove(-1)">‹</button><h2 id="calTitle" style="margin:0 8px"></h2><button class="btn" onclick="calMove(1)">›</button><button class="btn s" onclick="calMove(0)">本月</button></div>
-        <div class="row"><select id="calVenue" style="width:180px"></select><button class="btn p" onclick="openBooking()">＋ 非課表借用預約</button></div>
+        <div class="row"><select id="calVenue" style="width:180px"></select><button class="btn p tonly" onclick="openBooking()">＋ 非課表借用預約</button></div>
       </div>
       <div class="cal" id="cal"></div>
       <div class="meta" style="margin-top:8px"><span class="badge b-book">預約</span> <span class="badge b-busy">已領鑰匙</span> <span class="badge b-gray">已結束</span>　點日期可查看當日與新增預約</div>
@@ -201,6 +216,12 @@ dialog::backdrop{background:rgba(13,27,52,.45)}
         <div class="meta">已匯入 Notion「選項｜教師姓名(資料庫)」全部 20 位。取消「啟用」即不出現在選單，但保留歷史紀錄。</div>
         <div class="tw"><table id="teacherTable"></table></div>
         <div class="row" style="margin-top:8px"><button class="btn" onclick="addTeacher()">＋ 新增教師</button><button class="btn p" onclick="saveTeachers()">儲存教師名單</button></div>
+      </div>
+      <div class="box">
+        <h2>通行碼</h2>
+        <div class="meta">教師通行碼：全部功能。學生通行碼（實習股長）：只能做「課表使用」的借用與歸還，不能預約、不能借備用鑰匙。改了之後，大家下次開啟要輸入新的通行碼。</div>
+        <div class="f2"><div><label>教師通行碼</label><input id="cTeacher" placeholder="不修改請留空"></div><div><label>學生通行碼</label><input id="cStudent" placeholder="不修改請留空"></div></div>
+        <div class="row" style="margin-top:8px"><button class="btn p" onclick="saveCodes()">更新通行碼</button></div>
       </div>
       <div class="box">
         <h2>班級</h2>
@@ -342,7 +363,9 @@ let ADMIN_PIN = "";
 function lsLoad(){ try{ const s=localStorage.getItem(LSKEY); return s?JSON.parse(s):null; }catch(e){ return null; } }
 function lsSave(){ try{ localStorage.setItem(LSKEY, JSON.stringify(DB)); }catch(e){} }
 
+let AUTH = (()=>{ try{ return JSON.parse(localStorage.getItem("venue-auth"))||{}; }catch(e){ return {}; } })();
 async function api(action, payload={}){
+  payload = {...payload, code: AUTH.code||""};
   if(GAS){ // 由 Apps Script 直接提供網頁時（限校內帳號）
     const j = await new Promise((ok,bad)=>google.script.run.withSuccessHandler(ok).withFailureHandler(bad).handle(JSON.stringify({action,...payload})));
     const o = typeof j==="string"?JSON.parse(j):j; if(!o.ok) throw new Error(o.error||"伺服器錯誤"); return o.data;
@@ -355,8 +378,16 @@ async function api(action, payload={}){
 }
 
 // 本機模式：與後端同樣的規則
+function localCodes(){ try{ return JSON.parse(localStorage.getItem(LSKEY+"-codes"))||{teacher:"mech1234",student:"stu1234"}; }catch(e){ return {teacher:"mech1234",student:"stu1234"}; } }
 function localApi(action, p){
   const d = JSON.parse(JSON.stringify(DB));
+  const C = localCodes(), role = p.code===C.teacher?"teacher":p.code===C.student?"student":"";
+  if(action==="auth"){ if(!role) throw new Error("通行碼錯誤"); return {role}; }
+  if(action!=="admin" && !role) throw new Error("通行碼錯誤");
+  if(role==="student"){
+    if(action==="book"||action==="cancelBooking") throw new Error("學生通行碼不能預約");
+    if(action==="borrow" && (p.log.type!=="use" || p.keyIds.some(k=>(d.keys.find(x=>x.id===k)||{}).group!=="使用鑰匙"))) throw new Error("學生只能借課表使用的使用鑰匙");
+  }
   if(action==="load") return d;
   if(action==="borrow"){
     for(const k of p.keyIds){ const key=d.keys.find(x=>x.id===k); if(!key) throw new Error("找不到鑰匙"); if(key.status==="out") throw new Error(key.name+" 已被 "+key.holder+" 借出"); }
@@ -378,6 +409,7 @@ function localApi(action, p){
   } else if(action==="admin"){
     if(p.pin!==(localStorage.getItem(LSKEY+"-pin")||"0000")) throw new Error("密碼錯誤");
     if(p.table) d[p.table]=p.rows;
+    if(p.setCodes){ const c=localCodes(); if(p.setCodes.teacher) c.teacher=p.setCodes.teacher; if(p.setCodes.student) c.student=p.setCodes.student; if(c.teacher===c.student) throw new Error("兩個通行碼不能相同"); localStorage.setItem(LSKEY+"-codes",JSON.stringify(c)); }
   } else throw new Error("未知動作");
   DB=d; lsSave(); return d;
 }
@@ -385,10 +417,24 @@ function localApi(action, p){
 async function refresh(silent){
   try{
     if(LIVE){ DB = await api("load"); }
-    else { DB = lsLoad() || JSON.parse(JSON.stringify(SEED)); lsSave(); }
+    else { localApi("auth",{code:AUTH.code}); DB = lsLoad() || JSON.parse(JSON.stringify(SEED)); lsSave(); }
     normalize(); renderAll();
     if(!silent && LIVE) toast("已更新");
-  }catch(e){ toast("讀取失敗："+e.message); }
+  }catch(e){ if(/通行碼/.test(e.message)) showGate(); else toast("讀取失敗："+e.message); }
+}
+function showGate(msg){ $("#gate").classList.remove("hide"); $("#gErr").textContent=msg||""; setTimeout(()=>$("#gCode").focus(),50); }
+async function login(){
+  const code=$("#gCode").value.trim(); if(!code) return;
+  AUTH={code}; 
+  try{ const r=await api("auth"); AUTH={code, role:r.role}; localStorage.setItem("venue-auth",JSON.stringify(AUTH)); $("#gate").classList.add("hide"); $("#gCode").value=""; applyRole(); await refresh(true); afterLogin(); }
+  catch(e){ AUTH={}; $("#gErr").textContent=/通行碼/.test(e.message)?"通行碼錯誤":e.message; }
+}
+function logout(){ if(!confirm("登出後需重新輸入通行碼，確定？")) return; AUTH={}; localStorage.removeItem("venue-auth"); location.href=location.pathname; }
+function applyRole(){
+  const t = AUTH.role==="teacher";
+  document.querySelectorAll(".tonly").forEach(e=>e.classList.toggle("hide",!t));
+  $("#roleTag").textContent = t?"教師 ⏻":"實習股長 ⏻"; $("#roleTag").classList.toggle("hide",!AUTH.role);
+  $("#bType button[data-v=borrow]").classList.toggle("hide",!t);
 }
 function normalize(){
   DB.venues = (DB.venues||[]).map(v=>({...v, active: v.active===true||v.active==="TRUE"||v.active==="true"||v.active===undefined, order:+v.order||0})).sort((a,b)=>a.order-b.order);
@@ -403,7 +449,7 @@ function normalize(){
 }
 async function run(action, payload, okMsg){
   try{ const d = await api(action, payload); if(d){ DB=d; normalize(); } else await refresh(true); renderAll(); if(okMsg) toast(okMsg); return true; }
-  catch(e){ toast("⚠ "+e.message); await refresh(true); return false; }
+  catch(e){ if(/通行碼錯誤/.test(e.message)){ showGate("通行碼已變更，請重新輸入"); return false; } toast("⚠ "+e.message); await refresh(true); return false; }
 }
 
 /* ================= 工具 ================= */
@@ -442,7 +488,10 @@ function renderDash(){
     const st = venueState(v); if(st.out.length) busy++;
     const cls = st.out.length?"busy":(st.todayBk.length?"booked":"");
     const badge = st.out.length?`<span class="badge b-busy">使用中</span>`:(st.todayBk.length?`<span class="badge b-book">今日有預約</span>`:`<span class="badge b-free">空閒</span>`);
-    const who = st.out.map(k=>`🔑 ${esc(k.group==="使用鑰匙"?"使用鑰匙":"備用鑰匙")}：${esc(k.holder)}（${fmt(k.since)}）`).join("<br>");
+    const seen=new Set();
+    const who = st.out.filter(k=>!seen.has(k.logId)&&seen.add(k.logId)).map(k=>{ const l=DB.logs.find(x=>x.id===k.logId)||{};
+      const head = l.className ? `<span class="cls">${esc(l.className)}</span> 使用中` : (l.type==="borrow" ? `<span class="cls">${esc(l.purpose||"非課表借用")}</span>` : "");
+      return `${head}${head?"<br>":""}👤 ${esc(l.receiver&&l.receiver!==k.holder?l.receiver+"（"+k.holder+"）":k.holder)}<br>🕘 ${fmt(k.since)}～${l.dueAt?fmt(l.dueAt).split(" ")[1]:""}`; }).join("<br>");
     const bk = st.todayBk.map(b=>`📅 ${fmt(b.start).split(" ")[1]}–${fmt(b.end).split(" ")[1]} ${esc(b.teacher)}・${esc(b.purpose)}`).join("<br>");
     const avail = keysForVenue(v.id).some(k=>k.status==="in");
     return `<div class="vcard ${cls}"><div class="row" style="justify-content:space-between"><span class="vname">${esc(v.name)}</span>${badge}</div>
@@ -484,6 +533,7 @@ function openBorrow(vid, keyIds, booking){
   $("#dlgBorrow").showModal();
 }
 function setType(t){
+  if(AUTH.role!=="teacher") t="use";
   bState.type=t;
   document.querySelectorAll("#bType button").forEach(b=>b.classList.toggle("on",b.dataset.v===t));
   $("#bTypeHint").textContent = t==="use" ? "課表排定的課程：借「使用鑰匙」。" : "非課表時段（社團、練習、補修…）：借「備用鑰匙」，請填事由。";
@@ -499,7 +549,7 @@ function setType(t){
 }
 document.querySelectorAll("#bType button").forEach(b=>b.onclick=()=>{ bState.preset=null; setType(b.dataset.v); });
 function renderKeyPicker(sel){
-  const groups = ["使用鑰匙","備用鑰匙-主要場域","備用鑰匙-次要場域"];
+  const groups = AUTH.role==="teacher" ? ["使用鑰匙","備用鑰匙-主要場域","備用鑰匙-次要場域"] : ["使用鑰匙"];
   $("#bKeys").innerHTML = groups.map(g=>{
     const ks = DB.keys.filter(k=>k.group===g); if(!ks.length) return "";
     return `<div style="grid-column:1/-1;font-weight:700;font-size:12px;color:var(--navy);margin-top:4px">${g}</div>`+
@@ -578,7 +628,7 @@ function showDay(k){
   const st = {booked:"預約",picked:"已領鑰匙",done:"已結束"};
   $("#iBody").innerHTML = evs.map(b=>`<div class="mrow" style="margin-top:8px"><div><b>${esc(venueName(b.venueId))}</b>　<span class="badge ${b.status==="booked"?"b-book":b.status==="picked"?"b-busy":"b-gray"}">${st[b.status]||b.status}</span><br>${fmt(b.start)}–${fmt(b.end).split(" ")[1]}　${esc(b.teacher)}・${esc(b.purpose)}${b.note?`<br><span class="meta">${esc(b.note)}</span>`:""}</div>
      <div class="row">${b.status==="booked"?`<button class="btn p s" onclick="pickup('${b.id}')">領取鑰匙</button><button class="btn s" onclick="cancelBooking('${b.id}')">取消</button>`:""}</div></div>`).join("") || `<p class="muted">當日沒有預約</p>`;
-  $("#iFoot").innerHTML = `<button class="btn p" onclick="closeDlg('dlgInfo');openBooking('${k}')">＋ 在這天新增預約</button>`;
+  $("#iFoot").innerHTML = AUTH.role!=="teacher" ? "" : `<button class="btn p" onclick="closeDlg('dlgInfo');openBooking('${k}')">＋ 在這天新增預約</button>`;
   $("#dlgInfo").showModal();
 }
 function openBooking(day){
@@ -666,6 +716,15 @@ function addTeacher(){ $("#teacherTable").insertAdjacentHTML("beforeend", teache
 async function saveTeachers(){
   const rows=[...document.querySelectorAll("#teacherTable tr")].slice(1).map(tr=>{const o={};tr.querySelectorAll("[data-f]").forEach(el=>o[el.dataset.f]=el.type==="checkbox"?el.checked:el.value.trim());return o;}).filter(t=>t.name);
   if(await run("admin",{pin:ADMIN_PIN,table:"teachers",rows},"教師名單已儲存")) renderAdmin(); }
+async function saveCodes(){
+  const teacher=$("#cTeacher").value.trim(), student=$("#cStudent").value.trim();
+  if(!teacher && !student) return toast("請輸入新的通行碼");
+  if((teacher&&teacher.length<4)||(student&&student.length<4)) return toast("通行碼至少 4 個字");
+  try{ await api("admin",{pin:ADMIN_PIN,setCodes:{teacher,student}});
+    if(teacher){ AUTH.code=teacher; localStorage.setItem("venue-auth",JSON.stringify(AUTH)); }
+    $("#cTeacher").value=""; $("#cStudent").value=""; toast("通行碼已更新"); }
+  catch(e){ toast("⚠ "+e.message); }
+}
 async function saveClasses(){ const rows=[...new Set($("#classText").value.split(/\n/).map(s=>s.trim()).filter(Boolean))]; if(await run("admin",{pin:ADMIN_PIN,table:"classes",rows},"班級已儲存")) renderAdmin(); }
 async function saveVenues(){ const rows=readTable("#venueTable",DB.venues,()=>uid("V")).filter(v=>v.name); if(await run("admin",{pin:ADMIN_PIN,table:"venues",rows},"場地已儲存")) renderAdmin(); }
 async function saveKeys(){ const rows=readTable("#keyTable",DB.keys,()=>uid("K")).filter(k=>k.name).map(k=>({status:"in",holder:"",logId:"",since:"",...k})); if(await run("admin",{pin:ADMIN_PIN,table:"keys",rows},"鑰匙已儲存")) renderAdmin(); }
@@ -716,14 +775,24 @@ $("#modeTag").classList.toggle("live", LIVE);
 $("#demoNotice").classList.toggle("hide", LIVE);
 document.title = CFG.SCHOOL+"｜"+CFG.TITLE;
 
-(async ()=>{
-  await refresh(true);
+function afterLogin(){
+  startAutoRefresh();
   const v = new URLSearchParams(location.search).get("venue");
   if(v && DB.venues.find(x=>x.id===v)){
     const out = keysForVenue(v).filter(k=>k.status==="out");
     if(out.length) openReturnLog(out[0].logId); else openBorrow(v);
+    history.replaceState(null,"",location.pathname);
   }
-  if(LIVE) setInterval(()=>{ if(!document.querySelector("dialog[open]")) refresh(true); }, 60000);
+}
+let _timer=null;
+function startAutoRefresh(){ if(LIVE && !_timer) _timer=setInterval(()=>{ if(!document.querySelector("dialog[open]")) refresh(true); }, 60000); }
+(async ()=>{
+  applyRole();
+  if(!AUTH.code){ showGate(); return; }
+  try{ const r=await api("auth"); AUTH.role=r.role; localStorage.setItem("venue-auth",JSON.stringify(AUTH)); applyRole(); }
+  catch(e){ showGate(/通行碼/.test(e.message)?"":e.message); return; }
+  await refresh(true);
+  afterLogin();
 })();
 </script>
 </body>
