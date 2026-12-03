@@ -681,7 +681,7 @@ function renderMine(){
   const sel = $("#mineTeacher");
   const names = [...new Set([...DB.teachers.filter(t=>t.active).map(t=>t.name), ...DB.logs.filter(l=>!l.inAt).map(l=>l.teacher)])];
   const cur = sel.value || localStorage.getItem("lastTeacher") || "";
-  sel.innerHTML = `<option value="">全部借出中</option>`+names.map(n=>`<option ${n===cur?"selected":""}>${esc(n)}</option>`).join("");
+  sel.innerHTML = `<option value="">全部借出中</option>`+(names.length?"":`<option disabled>（教師名單是空的，請管理者在 Apps Script 執行 repairData）</option>`)+names.map(n=>`<option ${n===cur?"selected":""}>${esc(n)}</option>`).join("");
   const open = DB.logs.filter(l=>!l.inAt && (!sel.value || l.teacher===sel.value)).sort((a,b)=>a.outAt<b.outAt?1:-1);
   $("#mineList").innerHTML = open.map(l=>{
     const over = l.dueAt && new Date(l.dueAt)<new Date();
@@ -982,7 +982,7 @@ function resetDemo(){ if(!confirm("清除本機所有資料並恢復預設場地
 function renderAll(){
   const act = DB.teachers.filter(t=>t.active);
   const grp = {}; act.forEach(t=>{ const g=(t.dept||"")+(t.shift?"・"+t.shift:""); (grp[g]=grp[g]||[]).push(t.name); });
-  const topt = `<option value="">請選擇教師</option>`+Object.keys(grp).map(g=>`<optgroup label="${esc(g)}">${grp[g].map(n=>`<option>${esc(n)}</option>`).join("")}</optgroup>`).join("");
+  const topt = (act.length?`<option value="">請選擇教師</option>`:`<option value="">（教師名單是空的，請管理者在 Apps Script 執行 repairData）</option>`)+Object.keys(grp).map(g=>`<optgroup label="${esc(g)}">${grp[g].map(n=>`<option>${esc(n)}</option>`).join("")}</optgroup>`).join("");
   document.querySelectorAll(".tsel").forEach(s=>{ const v=s.value; s.innerHTML=topt; s.value=v; });
   const copt = `<option value="">請選擇班級</option>`+DB.classes.map(c=>`<option>${esc(c)}</option>`).join("");
   document.querySelectorAll(".csel").forEach(s=>{ const v=s.value; s.innerHTML=copt; s.value=v; });
