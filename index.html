@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#123a7a">
+<title>機械科｜實習工場場地管理系統</title>
+<script>
+/* ===== 設定：部署 Google Apps Script 後，把網址貼到 API_URL ===== */
+window.APP_CONFIG = {
+  API_URL: "",            // 例：https://script.google.com/macros/s/xxxx/exec ；留空＝單機示範模式（資料只存在這台瀏覽器）
+  SCHOOL: "機械科",
+  TITLE: "實習工場場地管理系統",
+  DEFAULT_RETURN: "17:00"  // 借用時預設歸還時間
+};
+</script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+<style>
+:root{
+  --navy:#123a7a; --navy-2:#0d2b5c; --gold:#f2c230; --ink:#1b2433; --muted:#667085;
+  --line:#e4e7ec; --bg:#f4f6fa; --card:#fff;
+  --free:#16794c; --free-bg:#e7f6ee; --busy:#b42318; --busy-bg:#fdecea; --book:#9a6700; --book-bg:#fff6dc;
+  --r:12px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+header{background:var(--navy);color:#fff;position:sticky;top:0;z-index:20;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.hbar{max-width:1200px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.logo{width:34px;height:34px;border-radius:50%;background:var(--gold);display:grid;place-items:center;color:var(--navy);font-weight:800}
+.htitle{font-weight:700;font-size:17px;line-height:1.2}
+.htitle small{display:block;font-weight:400;font-size:12px;opacity:.8}
+.mode{margin-left:auto;font-size:12px;padding:3px 10px;border-radius:99px;background:rgba(255,255,255,.15)}
+.mode.live{background:#1f8a5b}
+nav{max-width:1200px;margin:0 auto;display:flex;gap:2px;padding:0 10px;overflow-x:auto}
+nav button{background:none;border:0;color:#cfd9ee;padding:10px 14px;cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap;font-weight:600}
+nav button.on{color:#fff;border-color:var(--gold)}
+main{max-width:1200px;margin:0 auto;padding:16px}
+.panel{display:none}.panel.on{display:block}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.stat b{display:block;font-size:26px;line-height:1.1}
+.stat span{color:var(--muted);font-size:13px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 12px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:5px 14px;cursor:pointer;font-weight:600}
+.chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.floor{margin:4px 0 18px}
+.floor h3{margin:0 0 8px;font-size:15px;color:var(--navy);display:flex;align-items:center;gap:8px}
+.floor h3:before{content:"";width:4px;height:16px;background:var(--gold);border-radius:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.vcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;gap:8px;border-left:5px solid var(--free)}
+.vcard.busy{border-left-color:var(--busy)}
+.vcard.booked{border-left-color:var(--book)}
+.vname{font-weight:700;font-size:16px}
+.badge{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px}
+.b-free{background:var(--free-bg);color:var(--free)}
+.b-busy{background:var(--busy-bg);color:var(--busy)}
+.b-book{background:var(--book-bg);color:var(--book)}
+.b-gray{background:#eef0f4;color:#475467}
+.meta{font-size:13px;color:var(--muted)}
+.btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:7px 14px;cursor:pointer;font-weight:600}
+.btn:hover{background:#f7f8fb}
+.btn.p{background:var(--navy);border-color:var(--navy);color:#fff}
+.btn.p:hover{background:var(--navy-2)}
+.btn.r{background:var(--busy);border-color:var(--busy);color:#fff}
+.btn.g{background:var(--free);border-color:var(--free);color:#fff}
+.btn.s{padding:4px 10px;font-size:13px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.vcard .row .btn{flex:1}
+.box{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:14px}
+.box h2{margin:0 0 10px;font-size:17px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:#f8f9fb;font-weight:700;color:#344054;position:sticky;top:0}
+.tw{overflow:auto;max-height:65vh;border:1px solid var(--line);border-radius:10px}
+input,select,textarea{border:1px solid #cfd4dc;border-radius:9px;padding:8px 10px;background:#fff;width:100%}
+textarea{min-height:80px}
+label{font-size:13px;font-weight:700;color:#344054;display:block;margin:10px 0 4px}
+.f2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.keylist{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px;max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:8px}
+.keylist label{display:flex;gap:6px;align-items:center;font-weight:500;margin:0;padding:4px 6px;border-radius:6px;cursor:pointer}
+.keylist label:hover{background:#f4f6fa}
+.keylist input{width:auto}
+.keylist .out{color:#98a2b3;text-decoration:line-through}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{flex:1;border:0;background:#fff;padding:9px;cursor:pointer;font-weight:700}
+.seg button.on{background:var(--navy);color:#fff}
+dialog{border:0;border-radius:16px;padding:0;width:min(560px,94vw);box-shadow:0 20px 60px rgba(0,0,0,.3)}
+dialog::backdrop{background:rgba(13,27,52,.45)}
+.dh{padding:14px 18px;background:var(--navy);color:#fff;font-weight:700;display:flex;justify-content:space-between}
+.dh button{background:none;border:0;color:#fff;font-size:20px;cursor:pointer}
+.db{padding:6px 18px 18px;max-height:72vh;overflow:auto}
+.df{padding:12px 18px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1b2433;color:#fff;padding:10px 18px;border-radius:10px;z-index:99;opacity:0;transition:.25s;pointer-events:none}
+.toast.on{opacity:1}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal .dow{font-weight:700;text-align:center;font-size:13px;color:var(--muted)}
+.cal .d{background:#fff;border:1px solid var(--line);border-radius:8px;min-height:92px;padding:4px;font-size:12px;cursor:pointer}
+.cal .d.o{opacity:.45}
+.cal .d.t{outline:2px solid var(--gold)}
+.cal .n{font-weight:700}
+.ev{background:var(--book-bg);color:#6b4a00;border-radius:4px;padding:1px 4px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ev.done{background:#eef0f4;color:#667085}
+.ev.act{background:var(--busy-bg);color:var(--busy)}
+.muted{color:var(--muted)}
+.hide{display:none!important}
+.qrgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.qr{border:1px solid var(--line);border-radius:10px;padding:10px;text-align:center;background:#fff}
+.qr img{width:150px;height:150px}
+.notice{background:#fff8e1;border:1px solid #f4d77a;color:#6b4a00;padding:10px 12px;border-radius:10px;font-size:14px;margin-bottom:12px}
+.mine{display:flex;flex-direction:column;gap:8px}
+.mrow{display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px;background:#fff;flex-wrap:wrap}
+.over{color:var(--busy);font-weight:700}
+@media (max-width:600px){.f2{grid-template-columns:1fr}.cal .d{min-height:64px}.htitle{font-size:15px}}
+@media print{header,nav,.noprint{display:none!important}.panel{display:none!important}.panel.print{display:block!important}body{background:#fff}}
+</style>
+</head>
+<body>
+<header>
+  <div class="hbar">
+    <div class="logo">機</div>
+    <div class="htitle"><span id="tSchool"></span>｜<span id="tTitle"></span><small>課表使用・非課表借用・鑰匙借還・設備場地預約</small></div>
+    <span class="mode" id="modeTag">單機示範</span>
+  </div>
+  <nav id="nav">
+    <button data-p="dash" class="on">場地總覽</button>
+    <button data-p="mine">歸還／我的借用</button>
+    <button data-p="cal">預約行事曆</button>
+    <button data-p="logs">借還紀錄</button>
+    <button data-p="admin">管理</button>
+  </nav>
+</header>
+
+<main>
+  <!-- 場地總覽 -->
+  <section class="panel on" id="p-dash">
+    <div id="demoNotice" class="notice hide">目前是<b>單機示範模式</b>：資料只存在這台瀏覽器。要讓全科老師共用，請依 README 部署 Google 試算表後端，再把網址填入 <code>API_URL</code>。</div>
+    <div class="stats" id="stats"></div>
+    <div class="row" style="justify-content:space-between">
+      <div class="chips" id="floorChips"></div>
+      <div class="row"><input id="q" placeholder="搜尋場地…" style="width:180px"><button class="btn" onclick="refresh()">↻ 更新</button></div>
+    </div>
+    <div id="venueList"></div>
+    <div class="box">
+      <h2>備用鑰匙（次要場域）</h2>
+      <div class="meta" style="margin-bottom:8px">樓梯間、油庫、空壓室、器材室等非實習場地的備用鑰匙。</div>
+      <div class="grid" id="spareList"></div>
+    </div>
+  </section>
+
+  <!-- 我的借用 -->
+  <section class="panel" id="p-mine">
+    <div class="box">
+      <h2>歸還鑰匙</h2>
+      <div class="row" style="margin-bottom:10px">
+        <select id="mineTeacher" style="max-width:240px"></select>
+        <span class="meta">選擇姓名只看自己的；或直接看下方全部借出中清單。</span>
+      </div>
+      <div class="mine" id="mineList"></div>
+    </div>
+  </section>
+
+  <!-- 行事曆 -->
+  <section class="panel" id="p-cal">
+    <div class="box">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <div class="row"><button class="btn" onclick="calMove(-1)">‹</button><h2 id="calTitle" style="margin:0 8px"></h2><button class="btn" onclick="calMove(1)">›</button><button class="btn s" onclick="calMove(0)">本月</button></div>
+        <div class="row"><select id="calVenue" style="width:180px"></select><button class="btn p" onclick="openBooking()">＋ 非課表借用預約</button></div>
+      </div>
+      <div class="cal" id="cal"></div>
+      <div class="meta" style="margin-top:8px"><span class="badge b-book">預約</span> <span class="badge b-busy">已領鑰匙</span> <span class="badge b-gray">已結束</span>　點日期可查看當日與新增預約</div>
+    </div>
+  </section>
+
+  <!-- 紀錄 -->
+  <section class="panel" id="p-logs">
+    <div class="box">
+      <div class="row" style="margin-bottom:10px">
+        <input id="lq" placeholder="搜尋教師、場地、事由…" style="max-width:240px">
+        <select id="ltype" style="max-width:150px"><option value="">全部類型</option><option value="use">課表使用</option><option value="borrow">非課表借用</option></select>
+        <select id="lstat" style="max-width:150px"><option value="">全部狀態</option><option value="out">借出中</option><option value="in">已歸還</option></select>
+        <input type="date" id="lfrom" style="max-width:160px"><span>～</span><input type="date" id="lto" style="max-width:160px">
+        <button class="btn" onclick="exportCSV()">匯出 CSV</button>
+      </div>
+      <div class="tw"><table id="logTable"></table></div>
+    </div>
+  </section>
+
+  <!-- 管理 -->
+  <section class="panel" id="p-admin">
+    <div class="box" id="lockBox">
+      <h2>管理者登入</h2>
+      <div class="row"><input type="password" id="pin" placeholder="管理密碼" style="max-width:200px"><button class="btn p" onclick="unlock()">進入</button></div>
+      <div class="meta" style="margin-top:6px">單機示範模式預設密碼為 0000；連線模式密碼設在 Apps Script 的指令碼屬性 ADMIN_PIN。</div>
+    </div>
+    <div id="adminBody" class="hide">
+      <div class="box">
+        <h2>教師名單</h2>
+        <div class="meta">一行一位，借用時可直接點選（也可手動輸入新名字）。</div>
+        <textarea id="teacherText" style="min-height:140px"></textarea>
+        <div class="row" style="margin-top:8px"><button class="btn p" onclick="saveTeachers()">儲存名單</button></div>
+      </div>
+      <div class="box">
+        <h2>場地</h2>
+        <div class="tw"><table id="venueTable"></table></div>
+        <div class="row" style="margin-top:8px"><button class="btn" onclick="addVenue()">＋ 新增場地</button><button class="btn p" onclick="saveVenues()">儲存場地</button></div>
+      </div>
+      <div class="box">
+        <h2>鑰匙</h2>
+        <div class="meta">「對應場地」決定借出時哪個場地顯示為使用中；同一把鑰匙可對應多個場地（如 4F 硬度、火花試驗室）。</div>
+        <div class="tw"><table id="keyTable"></table></div>
+        <div class="row" style="margin-top:8px"><button class="btn" onclick="addKey()">＋ 新增鑰匙</button><button class="btn p" onclick="saveKeys()">儲存鑰匙</button></div>
+      </div>
+      <div class="box">
+        <h2>場地 QR Code</h2>
+        <div class="meta">貼在各工場門口，老師掃描後直接開啟該場地的借用畫面。</div>
+        <div class="row" style="margin:8px 0"><button class="btn p" onclick="printQR()">列印 QR Code</button></div>
+        <div class="qrgrid" id="qrGrid"></div>
+      </div>
+      <div class="box">
+        <h2>資料備份</h2>
+        <div class="row">
+          <button class="btn" onclick="backup()">下載備份 (JSON)</button>
+          <label class="btn" style="margin:0">匯入備份<input type="file" accept=".json" class="hide" onchange="restore(this)"></label>
+          <button class="btn r" onclick="forceReturnAll()">強制全部歸還</button>
+          <button class="btn r" id="resetBtn" onclick="resetDemo()">重設示範資料</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="p-print"><div class="qrgrid" id="printGrid"></div></section>
+</main>
+
+<!-- 借用對話框 -->
+<dialog id="dlgBorrow">
+  <div class="dh"><span id="bTitle">借用鑰匙</span><button onclick="closeDlg('dlgBorrow')">×</button></div>
+  <div class="db">
+    <label>使用類型</label>
+    <div class="seg" id="bType"><button data-v="use" class="on">課表使用</button><button data-v="borrow">非課表借用</button></div>
+    <div class="meta" id="bTypeHint" style="margin-top:4px"></div>
+    <label>教師姓名</label>
+    <input id="bTeacher" list="teacherList" placeholder="輸入或選擇姓名" autocomplete="off">
+    <label>借用鑰匙（可多選）</label>
+    <div class="keylist" id="bKeys"></div>
+    <div id="bPurposeWrap"><label>事由／課程</label><input id="bPurpose" placeholder="例：國技班練習、熱處理乙級練習"></div>
+    <div class="f2">
+      <div><label>預計歸還</label><input type="datetime-local" id="bDue"></div>
+      <div><label>備註</label><input id="bNote" placeholder="選填"></div>
+    </div>
+  </div>
+  <div class="df"><button class="btn" onclick="closeDlg('dlgBorrow')">取消</button><button class="btn p" id="bOk" onclick="submitBorrow()">確認借出</button></div>
+</dialog>
+
+<!-- 歸還對話框 -->
+<dialog id="dlgReturn">
+  <div class="dh"><span>歸還鑰匙</span><button onclick="closeDlg('dlgReturn')">×</button></div>
+  <div class="db" id="rBody"></div>
+  <div class="df"><button class="btn" onclick="closeDlg('dlgReturn')">取消</button><button class="btn g" id="rOk">確認歸還</button></div>
+</dialog>
+
+<!-- 預約對話框 -->
+<dialog id="dlgBook">
+  <div class="dh"><span>非課表借用預約</span><button onclick="closeDlg('dlgBook')">×</button></div>
+  <div class="db">
+    <label>教師姓名</label><input id="kTeacher" list="teacherList" autocomplete="off">
+    <label>場地</label><select id="kVenue"></select>
+    <label>事由</label><input id="kPurpose" placeholder="例：社團、補修、競賽練習">
+    <div class="f2">
+      <div><label>開始</label><input type="datetime-local" id="kStart"></div>
+      <div><label>結束</label><input type="datetime-local" id="kEnd"></div>
+    </div>
+    <label>備註</label><input id="kNote" placeholder="選填">
+    <div id="kWarn" class="notice hide" style="margin-top:10px"></div>
+  </div>
+  <div class="df"><button class="btn" onclick="closeDlg('dlgBook')">取消</button><button class="btn p" onclick="submitBooking()">送出預約</button></div>
+</dialog>
+
+<!-- 一般資訊對話框 -->
+<dialog id="dlgInfo">
+  <div class="dh"><span id="iTitle"></span><button onclick="closeDlg('dlgInfo')">×</button></div>
+  <div class="db" id="iBody"></div>
+  <div class="df" id="iFoot"></div>
+</dialog>
+
+<datalist id="teacherList"></datalist>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= 預設資料（與 Notion 相同） ================= */
+const SEED = (() => {
+  const venues = [
+    ["1F","車床工場"],["1F","綜合加工場"],["1F","CNC工場"],
+    ["2F","銑磨工場"],["2F","銑床工場"],["2F","機電教室"],
+    ["3F","儀器室"],["3F","精測教室"],["3F","製圖教室"],["3F","電繪教室"],
+    ["4F","基礎加工場"],["4F","視聽教室"],["4F","作品室"],["4F","硬度試驗室"],["4F","火花試驗室"],["4F","拋光試驗室"]
+  ].map(([floor,name],i)=>({id:"V"+String(i+1).padStart(2,"0"), floor, name, active:true, order:i+1}));
+  const vid = n => (venues.find(v=>v.floor+" "+v.name===n)||{}).id;
+  const keys = [];
+  // 使用鑰匙（課表使用登記用）：每個場地一把
+  venues.forEach(v=>keys.push({id:"K"+v.id.slice(1), name:v.floor+" "+v.name, group:"使用鑰匙", venueIds:v.id, status:"in", holder:"", logId:"", since:""}));
+  // 備用鑰匙｜主要場域（非課表借用）
+  const sMain = ["1F CNC工場","1F 綜合加工場","1F 車床工場","2F 機電教室","2F 銑床工場","2F 銑磨工場","3F 儀器室","3F 精測教室","3F 製圖教室","3F 電繪教室","4F 作品室","4F 基礎加工場","4F 研磨室","4F 硬度、火花試驗室","4F 視聽教室"];
+  sMain.forEach((n,i)=>{
+    let ids = vid(n) || (n==="4F 硬度、火花試驗室" ? [vid("4F 硬度試驗室"),vid("4F 火花試驗室")].join(",") : "");
+    keys.push({id:"S"+String(i+1).padStart(2,"0"), name:n, group:"備用鑰匙-主要場域", venueIds:ids, status:"in", holder:"", logId:"", since:""});
+  });
+  // 備用鑰匙｜次要場域
+  const sSub = ["1F 東側樓梯","1F 油庫","1F 空壓室","1F 西側樓梯","1F 西側電器室","1F 辦公室","2F 機電內木門","2F 機電進校","2F 空壓機室","2F 選手室","3F 教師研究室","3F 電源箱","3F 電繪教室(實物測繪櫃)","3F 電繪教室(電腦桌)","3F 電繪選手室","4F 器材室","4F 空壓室","4F 頂樓鑰匙"];
+  sSub.forEach((n,i)=>keys.push({id:"T"+String(i+1).padStart(2,"0"), name:n, group:"備用鑰匙-次要場域", venueIds:"", status:"in", holder:"", logId:"", since:""}));
+  return {venues, keys, logs:[], bookings:[], teachers:[]};
+})();
+
+/* ================= 資料層：本機 / Google Apps Script ================= */
+const CFG = window.APP_CONFIG;
+const LIVE = !!CFG.API_URL;
+const LSKEY = "venue-mgmt-v1";
+let DB = {venues:[],keys:[],logs:[],bookings:[],teachers:[]};
+let ADMIN_PIN = "";
+
+function lsLoad(){ try{ const s=localStorage.getItem(LSKEY); return s?JSON.parse(s):null; }catch(e){ return null; } }
+function lsSave(){ try{ localStorage.setItem(LSKEY, JSON.stringify(DB)); }catch(e){} }
+
+async function api(action, payload={}){
+  if(!LIVE) return localApi(action, payload);
+  const r = await fetch(CFG.API_URL, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify({action, ...payload})});
+  const j = await r.json();
+  if(!j.ok) throw new Error(j.error||"伺服器錯誤");
+  return j.data;
+}
+
+// 本機模式：與後端同樣的規則
+function localApi(action, p){
+  const d = JSON.parse(JSON.stringify(DB));
+  if(action==="load") return d;
+  if(action==="borrow"){
+    for(const k of p.keyIds){ const key=d.keys.find(x=>x.id===k); if(!key) throw new Error("找不到鑰匙"); if(key.status==="out") throw new Error(key.name+" 已被 "+key.holder+" 借出"); }
+    d.logs.push(p.log);
+    p.keyIds.forEach(k=>{ const key=d.keys.find(x=>x.id===k); Object.assign(key,{status:"out",holder:p.log.teacher,logId:p.log.id,since:p.log.outAt}); });
+    if(p.bookingId){ const b=d.bookings.find(x=>x.id===p.bookingId); if(b){ b.status="picked"; b.logId=p.log.id; } }
+  } else if(action==="return"){
+    const log=d.logs.find(x=>x.id===p.logId); if(!log) throw new Error("找不到紀錄");
+    const ids=p.keyIds||log.keyIds.split(",");
+    ids.forEach(k=>{ const key=d.keys.find(x=>x.id===k); if(key && key.logId===log.id) Object.assign(key,{status:"in",holder:"",logId:"",since:""}); });
+    const still=d.keys.some(k=>k.logId===log.id);
+    if(!still){ log.inAt=p.at; log.returnedBy=p.by||""; const b=d.bookings.find(x=>x.logId===log.id); if(b) b.status="done"; }
+    else log.note=(log.note?log.note+"；":"")+"部分歸還 "+p.at;
+  } else if(action==="book"){
+    const c=conflicts(d.bookings,p.booking); if(c.length && !p.force) throw new Error("時段衝突");
+    d.bookings.push(p.booking);
+  } else if(action==="cancelBooking"){
+    const b=d.bookings.find(x=>x.id===p.id); if(b) b.status="cancel";
+  } else if(action==="admin"){
+    if(p.pin!==(localStorage.getItem(LSKEY+"-pin")||"0000")) throw new Error("密碼錯誤");
+    if(p.table) d[p.table]=p.rows;
+  } else throw new Error("未知動作");
+  DB=d; lsSave(); return d;
+}
+
+async function refresh(silent){
+  try{
+    if(LIVE){ DB = await api("load"); }
+    else { DB = lsLoad() || JSON.parse(JSON.stringify(SEED)); lsSave(); }
+    normalize(); renderAll();
+    if(!silent && LIVE) toast("已更新");
+  }catch(e){ toast("讀取失敗："+e.message); }
+}
+function normalize(){
+  DB.venues = (DB.venues||[]).map(v=>({...v, active: v.active===true||v.active==="TRUE"||v.active==="true"||v.active===undefined, order:+v.order||0})).sort((a,b)=>a.order-b.order);
+  DB.keys = (DB.keys||[]).map(k=>({...k, venueIds:String(k.venueIds||"")}));
+  DB.logs = DB.logs||[]; DB.bookings = DB.bookings||[];
+  DB.teachers = (DB.teachers||[]).map(t=>typeof t==="string"?t:t.name).filter(Boolean);
+}
+async function run(action, payload, okMsg){
+  try{ const d = await api(action, payload); if(d){ DB=d; normalize(); } else await refresh(true); renderAll(); if(okMsg) toast(okMsg); return true; }
+  catch(e){ toast("⚠ "+e.message); await refresh(true); return false; }
+}
+
+/* ================= 工具 ================= */
+const $ = s => document.querySelector(s);
+const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+const pad = n => String(n).padStart(2,"0");
+const toLocal = d => d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes());
+const nowStr = () => toLocal(new Date());
+const fmt = s => { if(!s) return ""; const d=new Date(s); if(isNaN(d)) return s; return (d.getMonth()+1)+"/"+d.getDate()+" "+pad(d.getHours())+":"+pad(d.getMinutes()); };
+const dayKey = d => d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const venueName = id => { const v=DB.venues.find(x=>x.id===id); return v? v.floor+" "+v.name : id; };
+const keyName = id => (DB.keys.find(k=>k.id===id)||{}).name || id;
+function toast(m){ const t=$("#toast"); t.textContent=m; t.classList.add("on"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("on"),2600); }
+function closeDlg(id){ $("#"+id).close(); }
+function conflicts(list,b){ return list.filter(x=>x.id!==b.id && x.venueId===b.venueId && x.status!=="cancel" && x.status!=="done" && new Date(x.start)<new Date(b.end) && new Date(b.start)<new Date(x.end)); }
+function keysForVenue(vid){ return DB.keys.filter(k=>k.venueIds.split(",").includes(vid)); }
+function defaultDue(){ const d=new Date(); const [h,m]=CFG.DEFAULT_RETURN.split(":"); d.setHours(+h,+m,0,0); if(d<new Date()) d.setTime(Date.now()+2*3600e3); return toLocal(d); }
+
+/* ================= 場地總覽 ================= */
+let floorSel = "全部";
+function venueState(v){
+  const out = keysForVenue(v.id).filter(k=>k.status==="out");
+  const now = new Date(), today = dayKey(now);
+  const todayBk = DB.bookings.filter(b=>b.venueId===v.id && (b.status==="booked") && dayKey(new Date(b.start))===today && new Date(b.end)>now);
+  return {out, todayBk};
+}
+function renderDash(){
+  const floors = ["全部", ...new Set(DB.venues.filter(v=>v.active).map(v=>v.floor))];
+  $("#floorChips").innerHTML = floors.map(f=>`<button class="chip ${f===floorSel?"on":""}" onclick="floorSel='${f}';renderDash()">${f}</button>`).join("");
+  const q = $("#q").value.trim();
+  const vs = DB.venues.filter(v=>v.active && (floorSel==="全部"||v.floor===floorSel) && (!q || (v.floor+v.name).includes(q)));
+  const byFloor = {}; vs.forEach(v=>(byFloor[v.floor]=byFloor[v.floor]||[]).push(v));
+  let busy=0;
+  $("#venueList").innerHTML = Object.keys(byFloor).sort().map(f=>`<div class="floor"><h3>${esc(f)}</h3><div class="grid">${byFloor[f].map(v=>{
+    const st = venueState(v); if(st.out.length) busy++;
+    const cls = st.out.length?"busy":(st.todayBk.length?"booked":"");
+    const badge = st.out.length?`<span class="badge b-busy">使用中</span>`:(st.todayBk.length?`<span class="badge b-book">今日有預約</span>`:`<span class="badge b-free">空閒</span>`);
+    const who = st.out.map(k=>`🔑 ${esc(k.group==="使用鑰匙"?"使用鑰匙":"備用鑰匙")}：${esc(k.holder)}（${fmt(k.since)}）`).join("<br>");
+    const bk = st.todayBk.map(b=>`📅 ${fmt(b.start).split(" ")[1]}–${fmt(b.end).split(" ")[1]} ${esc(b.teacher)}・${esc(b.purpose)}`).join("<br>");
+    const avail = keysForVenue(v.id).some(k=>k.status==="in");
+    return `<div class="vcard ${cls}"><div class="row" style="justify-content:space-between"><span class="vname">${esc(v.name)}</span>${badge}</div>
+      <div class="meta">${who||""}${who&&bk?"<br>":""}${bk||""}${!who&&!bk?"鑰匙在辦公室":""}</div>
+      <div class="row"><button class="btn p s" ${avail?"":"disabled"} onclick="openBorrow('${v.id}')">借用</button>${st.out.length?`<button class="btn s" onclick="openReturnLog('${st.out[0].logId}')">歸還</button>`:""}</div></div>`;
+  }).join("")}</div></div>`).join("") || `<p class="muted">沒有符合的場地</p>`;
+
+  const sub = DB.keys.filter(k=>k.group==="備用鑰匙-次要場域");
+  $("#spareList").innerHTML = sub.map(k=>`<div class="vcard ${k.status==="out"?"busy":""}" style="padding:10px"><div class="row" style="justify-content:space-between"><b>${esc(k.name)}</b>${k.status==="out"?`<span class="badge b-busy">借出</span>`:`<span class="badge b-free">在辦公室</span>`}</div>
+    ${k.status==="out"?`<div class="meta">${esc(k.holder)}（${fmt(k.since)}）</div><button class="btn s" onclick="openReturnLog('${k.logId}')">歸還</button>`:`<button class="btn s" onclick="openBorrow(null,['${k.id}'])">借用</button>`}</div>`).join("");
+
+  const outKeys = DB.keys.filter(k=>k.status==="out").length;
+  const overdue = DB.logs.filter(l=>!l.inAt && l.dueAt && new Date(l.dueAt)<new Date()).length;
+  const todayBk = DB.bookings.filter(b=>b.status==="booked" && dayKey(new Date(b.start))===dayKey(new Date())).length;
+  const total = DB.venues.filter(v=>v.active).length;
+  $("#stats").innerHTML = `
+    <div class="stat"><b style="color:var(--free)">${total-busyCount()}</b><span>空閒場地 / 共 ${total}</span></div>
+    <div class="stat"><b style="color:var(--busy)">${busyCount()}</b><span>使用中場地</span></div>
+    <div class="stat"><b>${outKeys}</b><span>借出中鑰匙 / 共 ${DB.keys.length}</span></div>
+    <div class="stat"><b style="color:var(--book)">${todayBk}</b><span>今日預約</span></div>
+    <div class="stat"><b class="${overdue?"over":""}">${overdue}</b><span>逾時未還</span></div>`;
+}
+function busyCount(){ return DB.venues.filter(v=>v.active && keysForVenue(v.id).some(k=>k.status==="out")).length; }
+
+/* ================= 借用 ================= */
+let bState = {type:"use", bookingId:null};
+function openBorrow(vid, keyIds, booking){
+  bState = {type: booking||(!vid)?"borrow":"use", bookingId: booking?booking.id:null, vid};
+  if(keyIds && !booking) bState.type="borrow";
+  $("#bTitle").textContent = vid ? "借用｜"+venueName(vid) : "借用鑰匙";
+  $("#bTeacher").value = booking?booking.teacher:(localStorage.getItem("lastTeacher")||"");
+  $("#bPurpose").value = booking?booking.purpose:"";
+  $("#bNote").value = booking?(booking.note||""):"";
+  $("#bDue").value = booking?booking.end.slice(0,16):defaultDue();
+  bState.preset = keyIds || null;
+  setType(bState.type);
+  $("#dlgBorrow").showModal();
+}
+function setType(t){
+  bState.type=t;
+  document.querySelectorAll("#bType button").forEach(b=>b.classList.toggle("on",b.dataset.v===t));
+  $("#bTypeHint").textContent = t==="use" ? "課表排定的課程：借「使用鑰匙」。" : "非課表時段（社團、練習、補修…）：借「備用鑰匙」，請填事由。";
+  $("#bPurposeWrap").querySelector("label").textContent = t==="use" ? "課程（選填）" : "事由（必填）";
+  let pre = bState.preset;
+  if(!pre && bState.vid){
+    const ks = keysForVenue(bState.vid).filter(k=>k.status==="in");
+    const want = ks.find(k=> t==="use" ? k.group==="使用鑰匙" : k.group!=="使用鑰匙") || ks[0];
+    pre = want?[want.id]:[];
+  }
+  renderKeyPicker(pre||[]);
+}
+document.querySelectorAll("#bType button").forEach(b=>b.onclick=()=>{ bState.preset=null; setType(b.dataset.v); });
+function renderKeyPicker(sel){
+  const groups = ["使用鑰匙","備用鑰匙-主要場域","備用鑰匙-次要場域"];
+  $("#bKeys").innerHTML = groups.map(g=>{
+    const ks = DB.keys.filter(k=>k.group===g); if(!ks.length) return "";
+    return `<div style="grid-column:1/-1;font-weight:700;font-size:12px;color:var(--navy);margin-top:4px">${g}</div>`+
+      ks.map(k=>`<label class="${k.status==="out"?"out":""}" title="${k.status==="out"?esc(k.holder)+" 借出中":""}"><input type="checkbox" value="${k.id}" ${sel.includes(k.id)?"checked":""} ${k.status==="out"?"disabled":""}>${esc(k.name)}</label>`).join("");
+  }).join("");
+  const first = $("#bKeys input:checked"); if(first) setTimeout(()=>first.parentElement.scrollIntoView({block:"nearest"}),50);
+}
+async function submitBorrow(){
+  const teacher = $("#bTeacher").value.trim();
+  const keyIds = [...document.querySelectorAll("#bKeys input:checked")].map(i=>i.value);
+  const purpose = $("#bPurpose").value.trim();
+  if(!teacher) return toast("請填寫教師姓名");
+  if(!keyIds.length) return toast("請至少選一把鑰匙");
+  if(bState.type==="borrow" && !purpose) return toast("非課表借用請填寫事由");
+  const venues = [...new Set(keyIds.flatMap(k=>(DB.keys.find(x=>x.id===k)||{venueIds:""}).venueIds.split(",").filter(Boolean)))];
+  const log = {id:uid("L"), type:bState.type, teacher, keyIds:keyIds.join(","), keyNames:keyIds.map(keyName).join("、"), venueIds:venues.join(","), purpose, outAt:nowStr(), dueAt:$("#bDue").value, inAt:"", note:$("#bNote").value.trim(), returnedBy:""};
+  $("#bOk").disabled = true;
+  const ok = await run("borrow", {keyIds, log, bookingId:bState.bookingId}, "已借出："+log.keyNames);
+  $("#bOk").disabled = false;
+  if(ok){ localStorage.setItem("lastTeacher", teacher); closeDlg("dlgBorrow"); }
+}
+
+/* ================= 歸還 ================= */
+function openReturnLog(logId){
+  const log = DB.logs.find(l=>l.id===logId); if(!log) return toast("找不到借用紀錄，請按更新");
+  const outKeys = DB.keys.filter(k=>k.logId===logId);
+  $("#rBody").innerHTML = `<p><b>${esc(log.teacher)}</b>　${log.type==="use"?"課表使用":"非課表借用"}${log.purpose?"・"+esc(log.purpose):""}<br><span class="meta">借出 ${fmt(log.outAt)}　預計歸還 ${fmt(log.dueAt)}</span></p>
+    <label>要歸還的鑰匙</label><div class="keylist">${outKeys.map(k=>`<label><input type="checkbox" value="${k.id}" checked>${esc(k.name)}</label>`).join("")}</div>
+    <label>歸還人（如代還請填）</label><input id="rBy" value="${esc(log.teacher)}">`;
+  $("#rOk").onclick = async ()=>{
+    const ids=[...document.querySelectorAll("#rBody .keylist input:checked")].map(i=>i.value);
+    if(!ids.length) return toast("請勾選要歸還的鑰匙");
+    if(await run("return",{logId, keyIds:ids, at:nowStr(), by:$("#rBy").value.trim()}, "已歸還")) closeDlg("dlgReturn");
+  };
+  $("#dlgReturn").showModal();
+}
+function renderMine(){
+  const sel = $("#mineTeacher");
+  const names = [...new Set([...DB.teachers, ...DB.logs.filter(l=>!l.inAt).map(l=>l.teacher)])];
+  const cur = sel.value || localStorage.getItem("lastTeacher") || "";
+  sel.innerHTML = `<option value="">全部借出中</option>`+names.map(n=>`<option ${n===cur?"selected":""}>${esc(n)}</option>`).join("");
+  const open = DB.logs.filter(l=>!l.inAt && (!sel.value || l.teacher===sel.value)).sort((a,b)=>a.outAt<b.outAt?1:-1);
+  $("#mineList").innerHTML = open.map(l=>{
+    const over = l.dueAt && new Date(l.dueAt)<new Date();
+    const ks = DB.keys.filter(k=>k.logId===l.id).map(k=>k.name).join("、");
+    return `<div class="mrow"><div><b>${esc(l.teacher)}</b>　<span class="badge ${l.type==="use"?"b-gray":"b-book"}">${l.type==="use"?"課表使用":"非課表借用"}</span><br>🔑 ${esc(ks)}<br><span class="meta">借出 ${fmt(l.outAt)}・預計歸還 <span class="${over?"over":""}">${fmt(l.dueAt)}${over?"（逾時）":""}</span>${l.purpose?"・"+esc(l.purpose):""}</span></div><button class="btn g" onclick="openReturnLog('${l.id}')">歸還</button></div>`;
+  }).join("") || `<p class="muted">目前沒有借出中的鑰匙 👍</p>`;
+}
+$("#mineTeacher").onchange = renderMine;
+
+/* ================= 行事曆／預約 ================= */
+let calBase = new Date(); calBase.setDate(1);
+function calMove(n){ if(n===0){ calBase=new Date(); calBase.setDate(1);} else calBase.setMonth(calBase.getMonth()+n); renderCal(); }
+function renderCal(){
+  const y=calBase.getFullYear(), m=calBase.getMonth();
+  $("#calTitle").textContent = `${y} 年 ${m+1} 月`;
+  const vf = $("#calVenue").value;
+  const start = new Date(y,m,1); start.setDate(1-start.getDay());
+  let h = "日一二三四五六".split("").map(d=>`<div class="dow">${d}</div>`).join("");
+  const today = dayKey(new Date());
+  for(let i=0;i<42;i++){
+    const d = new Date(start); d.setDate(start.getDate()+i);
+    const k = dayKey(d);
+    const evs = DB.bookings.filter(b=>b.status!=="cancel" && dayKey(new Date(b.start))===k && (!vf||b.venueId===vf)).sort((a,b)=>a.start<b.start?-1:1);
+    h += `<div class="d ${d.getMonth()!==m?"o":""} ${k===today?"t":""}" onclick="showDay('${k}')"><div class="n">${d.getDate()}</div>${evs.slice(0,3).map(b=>`<div class="ev ${b.status==="picked"?"act":b.status==="done"?"done":""}">${fmt(b.start).split(" ")[1]} ${esc(venueName(b.venueId).replace(/^\dF /,""))}</div>`).join("")}${evs.length>3?`<div class="meta">+${evs.length-3}</div>`:""}</div>`;
+  }
+  $("#cal").innerHTML = h;
+}
+function showDay(k){
+  const evs = DB.bookings.filter(b=>b.status!=="cancel" && dayKey(new Date(b.start))===k).sort((a,b)=>a.start<b.start?-1:1);
+  $("#iTitle").textContent = k.replace(/-/g,"/")+" 預約";
+  const st = {booked:"預約",picked:"已領鑰匙",done:"已結束"};
+  $("#iBody").innerHTML = evs.map(b=>`<div class="mrow" style="margin-top:8px"><div><b>${esc(venueName(b.venueId))}</b>　<span class="badge ${b.status==="booked"?"b-book":b.status==="picked"?"b-busy":"b-gray"}">${st[b.status]||b.status}</span><br>${fmt(b.start)}–${fmt(b.end).split(" ")[1]}　${esc(b.teacher)}・${esc(b.purpose)}${b.note?`<br><span class="meta">${esc(b.note)}</span>`:""}</div>
+     <div class="row">${b.status==="booked"?`<button class="btn p s" onclick="pickup('${b.id}')">領取鑰匙</button><button class="btn s" onclick="cancelBooking('${b.id}')">取消</button>`:""}</div></div>`).join("") || `<p class="muted">當日沒有預約</p>`;
+  $("#iFoot").innerHTML = `<button class="btn p" onclick="closeDlg('dlgInfo');openBooking('${k}')">＋ 在這天新增預約</button>`;
+  $("#dlgInfo").showModal();
+}
+function openBooking(day){
+  $("#kTeacher").value = localStorage.getItem("lastTeacher")||"";
+  $("#kVenue").innerHTML = DB.venues.filter(v=>v.active).map(v=>`<option value="${v.id}">${esc(v.floor+" "+v.name)}</option>`).join("");
+  if($("#calVenue").value) $("#kVenue").value=$("#calVenue").value;
+  const base = day ? new Date(day+"T13:00") : (()=>{const d=new Date(); d.setMinutes(0,0,0); d.setHours(d.getHours()+1); return d;})();
+  $("#kStart").value = toLocal(base); $("#kEnd").value = toLocal(new Date(base.getTime()+2*3600e3));
+  $("#kPurpose").value=""; $("#kNote").value=""; $("#kWarn").classList.add("hide");
+  $("#dlgBook").showModal();
+}
+async function submitBooking(force){
+  const b = {id:uid("B"), teacher:$("#kTeacher").value.trim(), venueId:$("#kVenue").value, purpose:$("#kPurpose").value.trim(), start:$("#kStart").value, end:$("#kEnd").value, note:$("#kNote").value.trim(), status:"booked", logId:"", createdAt:nowStr()};
+  if(!b.teacher||!b.purpose||!b.start||!b.end) return toast("請填寫姓名、事由與時間");
+  if(b.end<=b.start) return toast("結束時間需晚於開始時間");
+  const c = conflicts(DB.bookings,b);
+  if(c.length && force!==true){
+    $("#kWarn").innerHTML = "此時段已有預約："+c.map(x=>`${fmt(x.start)}–${fmt(x.end).split(" ")[1]} ${esc(x.teacher)}・${esc(x.purpose)}`).join("；")+`<br><button class="btn s" style="margin-top:6px" onclick="submitBooking(true)">仍要預約</button>`;
+    $("#kWarn").classList.remove("hide"); return;
+  }
+  if(await run("book",{booking:b, force:true},"預約完成")){ localStorage.setItem("lastTeacher",b.teacher); closeDlg("dlgBook"); }
+}
+function pickup(id){
+  const b = DB.bookings.find(x=>x.id===id); closeDlg("dlgInfo");
+  const k = keysForVenue(b.venueId).filter(k=>k.status==="in");
+  const pref = k.find(x=>x.group!=="使用鑰匙")||k[0];
+  openBorrow(b.venueId, pref?[pref.id]:[], b);
+}
+async function cancelBooking(id){ if(!confirm("確定取消這筆預約？")) return; if(await run("cancelBooking",{id},"已取消")) closeDlg("dlgInfo"); }
+
+/* ================= 紀錄 ================= */
+function filteredLogs(){
+  const q=$("#lq").value.trim(), t=$("#ltype").value, s=$("#lstat").value, f=$("#lfrom").value, to=$("#lto").value;
+  return DB.logs.filter(l=>{
+    if(t && l.type!==t) return false;
+    if(s==="out" && l.inAt) return false; if(s==="in" && !l.inAt) return false;
+    if(f && l.outAt.slice(0,10)<f) return false; if(to && l.outAt.slice(0,10)>to) return false;
+    if(q && !(l.teacher+l.keyNames+l.purpose+l.note).includes(q)) return false;
+    return true;
+  }).sort((a,b)=>a.outAt<b.outAt?1:-1);
+}
+function renderLogs(){
+  const rows = filteredLogs();
+  $("#logTable").innerHTML = `<tr><th>借出時間</th><th>教師</th><th>類型</th><th>鑰匙</th><th>事由</th><th>預計歸還</th><th>歸還時間</th><th>備註</th></tr>`+
+    rows.map(l=>{ const over=!l.inAt && l.dueAt && new Date(l.dueAt)<new Date();
+      return `<tr><td>${fmt(l.outAt)}</td><td>${esc(l.teacher)}</td><td>${l.type==="use"?"課表使用":"非課表借用"}</td><td>${esc(l.keyNames)}</td><td>${esc(l.purpose)}</td><td>${fmt(l.dueAt)}</td><td>${l.inAt?fmt(l.inAt)+(l.returnedBy&&l.returnedBy!==l.teacher?"（"+esc(l.returnedBy)+"）":""):`<span class="${over?"over":""}">${over?"逾時未還":"借出中"}</span> <button class="btn s" onclick="openReturnLog('${l.id}')">歸還</button>`}</td><td>${esc(l.note)}</td></tr>`; }).join("")
+    + (rows.length?"":`<tr><td colspan="8" class="muted">沒有紀錄</td></tr>`);
+}
+["#lq","#ltype","#lstat","#lfrom","#lto"].forEach(s=>$(s).addEventListener("input",renderLogs));
+function exportCSV(){
+  const rows=[["借出時間","教師","類型","鑰匙","事由","預計歸還","歸還時間","歸還人","備註"],...filteredLogs().map(l=>[l.outAt,l.teacher,l.type==="use"?"課表使用":"非課表借用",l.keyNames,l.purpose,l.dueAt,l.inAt,l.returnedBy,l.note])];
+  const csv="﻿"+rows.map(r=>r.map(c=>`"${String(c??"").replace(/"/g,'""')}"`).join(",")).join("\r\n");
+  const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"})); a.download="場地借還紀錄_"+dayKey(new Date())+".csv"; a.click();
+}
+
+/* ================= 管理 ================= */
+async function unlock(){
+  const pin=$("#pin").value;
+  try{ await api("admin",{pin}); ADMIN_PIN=pin; $("#lockBox").classList.add("hide"); $("#adminBody").classList.remove("hide"); renderAdmin(); }
+  catch(e){ toast("⚠ "+e.message); }
+}
+function renderAdmin(){
+  if(!ADMIN_PIN) return;
+  $("#teacherText").value = DB.teachers.join("\n");
+  $("#venueTable").innerHTML = `<tr><th>代碼</th><th>樓層</th><th>名稱</th><th>排序</th><th>啟用</th><th></th></tr>`+DB.venues.map((v,i)=>`<tr data-i="${i}"><td>${esc(v.id)}</td><td><input value="${esc(v.floor)}" data-f="floor" style="width:70px"></td><td><input value="${esc(v.name)}" data-f="name"></td><td><input type="number" value="${v.order}" data-f="order" style="width:70px"></td><td><input type="checkbox" data-f="active" ${v.active?"checked":""} style="width:auto"></td><td><button class="btn s" onclick="this.closest('tr').remove()">刪除</button></td></tr>`).join("");
+  const vopts = DB.venues.map(v=>`${v.id}=${v.floor} ${v.name}`).join("　");
+  $("#keyTable").innerHTML = `<tr><th>代碼</th><th>名稱</th><th>類別</th><th>對應場地代碼<br><span class="meta" style="font-weight:400">多個用逗號</span></th><th>狀態</th><th></th></tr>`+DB.keys.map(k=>`<tr><td>${esc(k.id)}</td><td><input value="${esc(k.name)}" data-f="name"></td><td><select data-f="group">${["使用鑰匙","備用鑰匙-主要場域","備用鑰匙-次要場域"].map(g=>`<option ${g===k.group?"selected":""}>${g}</option>`).join("")}</select></td><td><input value="${esc(k.venueIds)}" data-f="venueIds" title="${esc(vopts)}" style="width:110px"></td><td>${k.status==="out"?`<span class="badge b-busy">${esc(k.holder)}</span>`:`<span class="badge b-free">在</span>`}</td><td><button class="btn s" onclick="this.closest('tr').remove()">刪除</button></td></tr>`).join("");
+  renderQR($("#qrGrid"));
+  $("#resetBtn").classList.toggle("hide", LIVE);
+}
+function readTable(sel, base, keyFn){
+  return [...document.querySelectorAll(sel+" tr")].slice(1).map(tr=>{
+    const id = tr.cells[0].textContent.trim() || keyFn();
+    const old = base.find(x=>x.id===id) || {};
+    const o = {...old, id};
+    tr.querySelectorAll("[data-f]").forEach(el=>{ o[el.dataset.f] = el.type==="checkbox"?el.checked : el.type==="number"?+el.value : el.value.trim(); });
+    return o;
+  });
+}
+function addVenue(){ const tr=$("#venueTable").insertRow(); tr.innerHTML=`<td></td><td><input data-f="floor" style="width:70px" value="1F"></td><td><input data-f="name"></td><td><input type="number" data-f="order" value="${DB.venues.length+1}" style="width:70px"></td><td><input type="checkbox" data-f="active" checked style="width:auto"></td><td><button class="btn s" onclick="this.closest('tr').remove()">刪除</button></td>`; }
+function addKey(){ const tr=$("#keyTable").insertRow(); tr.innerHTML=`<td></td><td><input data-f="name"></td><td><select data-f="group"><option>使用鑰匙</option><option>備用鑰匙-主要場域</option><option>備用鑰匙-次要場域</option></select></td><td><input data-f="venueIds" style="width:110px"></td><td></td><td><button class="btn s" onclick="this.closest('tr').remove()">刪除</button></td>`; }
+async function saveTeachers(){ const rows=[...new Set($("#teacherText").value.split(/\n/).map(s=>s.trim()).filter(Boolean))]; if(await run("admin",{pin:ADMIN_PIN,table:"teachers",rows},"教師名單已儲存")) renderAdmin(); }
+async function saveVenues(){ const rows=readTable("#venueTable",DB.venues,()=>uid("V")).filter(v=>v.name); if(await run("admin",{pin:ADMIN_PIN,table:"venues",rows},"場地已儲存")) renderAdmin(); }
+async function saveKeys(){ const rows=readTable("#keyTable",DB.keys,()=>uid("K")).filter(k=>k.name).map(k=>({status:"in",holder:"",logId:"",since:"",...k})); if(await run("admin",{pin:ADMIN_PIN,table:"keys",rows},"鑰匙已儲存")) renderAdmin(); }
+function venueURL(v){ return location.origin+location.pathname+"?venue="+v.id; }
+function renderQR(el){
+  el.innerHTML = DB.venues.filter(v=>v.active).map(v=>{
+    let img=""; try{ const q=qrcode(0,"M"); q.addData(venueURL(v)); q.make(); img=q.createDataURL(5,2); }catch(e){}
+    return `<div class="qr">${img?`<img src="${img}" alt="QR">`:""}<div><b>${esc(v.floor+" "+v.name)}</b></div><div class="meta">掃描借用／歸還鑰匙</div></div>`;
+  }).join("");
+}
+function printQR(){ renderQR($("#printGrid")); $("#p-print").classList.add("print"); window.print(); setTimeout(()=>$("#p-print").classList.remove("print"),500); }
+function backup(){ const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,1)],{type:"application/json"})); a.download="場地管理備份_"+dayKey(new Date())+".json"; a.click(); }
+async function restore(inp){
+  const f=inp.files[0]; if(!f) return; const d=JSON.parse(await f.text());
+  if(!confirm("匯入會覆蓋目前的場地、鑰匙、紀錄與預約，確定嗎？")) return;
+  for(const t of ["venues","keys","logs","bookings","teachers"]) if(d[t]) await api("admin",{pin:ADMIN_PIN,table:t,rows:d[t]});
+  await refresh(true); renderAdmin(); toast("已匯入");
+}
+async function forceReturnAll(){
+  if(!confirm("將所有借出中的鑰匙標記為已歸還（例如學期末盤點）？")) return;
+  const open = DB.logs.filter(l=>!l.inAt);
+  for(const l of open) await api("return",{logId:l.id, at:nowStr(), by:"管理者盤點"});
+  await refresh(true); toast("已全部歸還");
+}
+function resetDemo(){ if(!confirm("清除本機所有資料並恢復預設場地？")) return; localStorage.removeItem(LSKEY); refresh(); toast("已重設"); }
+
+/* ================= 共用 ================= */
+function renderAll(){
+  $("#teacherList").innerHTML = DB.teachers.map(t=>`<option value="${esc(t)}">`).join("");
+  const cv = $("#calVenue").value;
+  $("#calVenue").innerHTML = `<option value="">全部場地</option>`+DB.venues.filter(v=>v.active).map(v=>`<option value="${v.id}" ${v.id===cv?"selected":""}>${esc(v.floor+" "+v.name)}</option>`).join("");
+  renderDash(); renderMine(); renderCal(); renderLogs(); if(ADMIN_PIN) renderAdmin();
+}
+$("#calVenue").onchange = renderCal;
+$("#q").oninput = renderDash;
+document.querySelectorAll("#nav button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("#nav button").forEach(x=>x.classList.toggle("on",x===b));
+  document.querySelectorAll(".panel").forEach(p=>p.classList.toggle("on",p.id==="p-"+b.dataset.p));
+});
+$("#tSchool").textContent = CFG.SCHOOL; $("#tTitle").textContent = CFG.TITLE;
+$("#modeTag").textContent = LIVE ? "● 雲端同步" : "單機示範";
+$("#modeTag").classList.toggle("live", LIVE);
+$("#demoNotice").classList.toggle("hide", LIVE);
+document.title = CFG.SCHOOL+"｜"+CFG.TITLE;
+
+(async ()=>{
+  await refresh(true);
+  const v = new URLSearchParams(location.search).get("venue");
+  if(v && DB.venues.find(x=>x.id===v)){
+    const out = keysForVenue(v).filter(k=>k.status==="out");
+    if(out.length) openReturnLog(out[0].logId); else openBorrow(v);
+  }
+  if(LIVE) setInterval(()=>{ if(!document.querySelector("dialog[open]")) refresh(true); }, 60000);
+})();
+</script>
+</body>
+</html>
