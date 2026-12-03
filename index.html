@@ -115,6 +115,19 @@ dialog::backdrop{background:rgba(13,27,52,.45)}
 .slot.on{background:var(--navy);color:#fff;border-color:var(--navy)}.slot.on i{color:var(--gold)}
 .slot.busy{background:#f2f4f7;color:#98a2b3;cursor:not-allowed}.slot.busy i{color:var(--busy)}
 .slot:disabled:not(.busy){opacity:.45;cursor:not-allowed}
+.vphoto{width:calc(100% + 24px);margin:-12px -12px 0;aspect-ratio:16/9;object-fit:cover;border-radius:11px 11px 0 0;background:#e9edf3;cursor:zoom-in;display:block}
+.vcard{overflow:hidden}
+.nophoto{width:calc(100% + 24px);margin:-12px -12px 0;aspect-ratio:16/9;background:repeating-linear-gradient(45deg,#eef1f6,#eef1f6 10px,#f6f8fb 10px,#f6f8fb 20px);display:grid;place-items:center;color:#98a2b3;font-size:13px;border-radius:11px 11px 0 0}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.pcard{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.pcard img,.pcard .ph{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#eef1f6}
+.pcard .ph{display:grid;place-items:center;color:#98a2b3;font-size:13px}
+.pcard .pb{padding:8px;display:flex;flex-direction:column;gap:6px}
+.pcard .pb .row{flex-wrap:nowrap;gap:4px}.pcard .pb .row .btn{flex:1;white-space:nowrap;padding:4px 6px}
+#dlgPhoto{width:min(1100px,96vw);background:#000}
+#dlgPhoto img{width:100%;max-height:85vh;object-fit:contain;display:block}
+#dlgPhoto .cap{color:#fff;padding:8px 14px;display:flex;justify-content:space-between;align-items:center}
+#dlgPhoto .cap button{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1b2433;color:#fff;padding:10px 18px;border-radius:10px;z-index:99;opacity:0;transition:.25s;pointer-events:none}
 .toast.on{opacity:1}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
@@ -258,6 +271,11 @@ dialog::backdrop{background:rgba(13,27,52,.45)}
         <div class="row" style="margin-top:8px"><button class="btn" onclick="addVenue()">＋ 新增場地</button><button class="btn p" onclick="saveVenues()">儲存場地</button></div>
       </div>
       <div class="box">
+        <h2>場地照片</h2>
+        <div class="meta">按「上傳／更換」選照片（手機可直接拍照），系統會自動縮小並存到學校 Google 雲端硬碟；也可以貼上照片網址。照片會顯示在首頁場地卡片上。</div>
+        <div class="pgrid" id="photoGrid" style="margin-top:10px"></div>
+      </div>
+      <div class="box">
         <h2>鑰匙</h2>
         <div class="meta">「對應場地」決定借出時哪個場地顯示為使用中；同一把鑰匙可對應多個場地（如 4F 硬度、火花試驗室）。</div>
         <div class="tw"><table id="keyTable"></table></div>
@@ -342,17 +360,37 @@ dialog::backdrop{background:rgba(13,27,52,.45)}
   <div class="df" id="iFoot"></div>
 </dialog>
 
+<dialog id="dlgPhoto" onclick="if(event.target===this)this.close()"><div class="cap"><span id="phCap"></span><button onclick="closeDlg('dlgPhoto')">×</button></div><img id="phImg" alt=""></dialog>
 <div class="toast" id="toast"></div>
 
 <script>
 /* ================= 預設資料（與 Notion 相同） ================= */
+// 各工場照片（Notion「工場使用狀態(照片)」）。雲端模式執行 importNotionPhotos 後會改存到學校 Google 雲端硬碟
+const NOTION_PHOTOS = {
+"4F 拋光試驗室": "https://screeching-riddle-970.notion.site/image/attachment%3A911fe2ed-7d9a-4c7d-bdb6-21353e2eda60%3AIMG_7291.jpeg?table=block&id=2b0b305d-365b-8018-8d10-d23f058f1e82&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"4F 硬度試驗室": "https://screeching-riddle-970.notion.site/image/attachment%3A39ea8619-6cfc-4036-9271-90a65175a3a8%3A4F_%E7%A1%AC%E5%BA%A6%E8%A9%A6%E9%A9%97%E5%AE%A4.jpg?table=block&id=2aab305d-365b-80c6-80bf-e55dc602b2bc&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"4F 火花試驗室": "https://screeching-riddle-970.notion.site/image/attachment%3Adb7f2bd3-10f2-4068-909d-e83e4ee66f9d%3A4F_%E7%81%AB%E8%8A%B1%E8%A9%A6%E9%A9%97%E5%AE%A4.jpg?table=block&id=2aab305d-365b-807d-aac2-ef38a483c2c5&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"4F 基礎加工場": "https://screeching-riddle-970.notion.site/image/attachment%3Ad8cc7996-443a-4b0d-bf6e-8e580556afa5%3A4F_%E5%9F%BA%E7%A4%8E%E5%8A%A0%E5%B7%A5%E5%A0%B4-%E5%89%8D.jpg?table=block&id=2aab305d-365b-807f-bf03-d8e7f367a9c8&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"4F 作品室": "https://screeching-riddle-970.notion.site/image/attachment%3Afc66d677-08dc-4669-9111-4ef1f7967a71%3A4F_%E4%BD%9C%E5%93%81%E9%99%B3%E5%88%97%E6%9A%A8%E6%95%99%E5%AD%B8%E6%AA%94%E6%A1%88%E5%AE%A4.jpg?table=block&id=2aab305d-365b-80c6-8c6e-d71b6ae4076a&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"4F 視聽教室": "https://screeching-riddle-970.notion.site/image/attachment%3A72725bd1-a87c-432c-aa7b-f0f85b0559af%3A4F_%E8%A6%96%E8%81%BD%E6%95%99%E5%AE%A4-%E5%89%8D.jpg?table=block&id=2aab305d-365b-809f-8da2-e3434e844502&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"3F 儀器室": "https://screeching-riddle-970.notion.site/image/attachment%3A0d3d7640-bc94-4fa5-abac-bd96dcb603d9%3AIMG_7300.jpeg?table=block&id=2b0b305d-365b-80ac-96ee-e1154421375c&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"3F 精測教室": "https://screeching-riddle-970.notion.site/image/attachment%3Acd3342de-085a-48da-8c4a-ceb405264c4e%3A3F_%E7%B2%BE%E5%AF%86%E9%87%8F%E6%B8%AC%E6%95%99%E5%AE%A4.jpg?table=block&id=2aab305d-365b-80b3-871a-d7adb5cf7eca&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"3F 製圖教室": "https://screeching-riddle-970.notion.site/image/attachment%3Aa20e5349-15de-4416-8c77-2f5cc130eb3a%3A3F%E8%A3%BD%E5%9C%96%E6%95%99%E5%AE%A4-%E5%BE%8C(20251119).jpg?table=block&id=2b0b305d-365b-8008-b621-c6913112578a&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"3F 電繪教室": "https://screeching-riddle-970.notion.site/image/attachment%3A933039d9-0e7e-4aba-898c-287b9541f530%3A3F_%E9%9B%BB%E7%B9%AA%E6%95%99%E5%AE%A4.jpg?table=block&id=2aab305d-365b-8025-945a-d5a6120d1b7b&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"2F 銑磨工場": "https://screeching-riddle-970.notion.site/image/attachment%3A9acf73cf-7659-4b4e-be0b-9c1c17633539%3A2F_%E9%8A%91%E7%A3%A8%E5%B7%A5%E5%A0%B41.jpg?table=block&id=2aab305d-365b-8055-a54d-ecaa299bcbdf&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"2F 銑床工場": "https://screeching-riddle-970.notion.site/image/attachment%3Ac1226839-c51f-456c-b53d-43d6fcc31022%3A2F_%E9%8A%91%E5%BA%8A%E5%B7%A5%E5%A0%B4-%E5%BE%8C(1).jpg?table=block&id=2aab305d-365b-80ea-851d-c508d5bbdf2f&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"2F 機電教室": "https://screeching-riddle-970.notion.site/image/attachment%3A47dd931f-3051-43cb-8e04-af7ba1ddbe74%3A2F_%E6%A9%9F%E9%9B%BB%E6%95%99%E5%AE%A4(%E5%81%89%E4%BF%A1).jpg?table=block&id=2aab305d-365b-80c9-b8d6-f942c677160e&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"1F CNC工場": "https://screeching-riddle-970.notion.site/image/attachment%3A1a6fcbfa-4e33-4c01-a309-b1a8749b4e19%3A1F_CNC%E5%B7%A5%E5%A0%B4.jpg?table=block&id=2aab305d-365b-80e2-86f9-eeee9ed9c838&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"1F 綜合加工場": "https://screeching-riddle-970.notion.site/image/attachment%3Afd95b53c-ff60-46d1-b793-f6b8d3f1c86b%3A%E7%B6%9C%E5%90%88%E5%8A%A0%E5%B7%A5%E5%A0%B4-2.jpg?table=block&id=2aab305d-365b-8044-a097-f8899106075a&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2",
+"1F 車床工場": "https://screeching-riddle-970.notion.site/image/attachment%3A7b06ce68-a67c-4388-83b7-c2558e950e64%3A1F_%E8%BB%8A%E5%BA%8A%E5%B7%A5%E5%A0%B4(%E5%81%89%E4%BF%A1).jpg?table=block&id=2aab305d-365b-80ac-a153-e51948bd98d4&spaceId=d11b305d-365b-81c0-b32b-0003aeb7be46&width=1600&cache=v2"
+};
 const SEED = (() => {
   const venues = [
     ["1F","車床工場"],["1F","綜合加工場"],["1F","CNC工場"],
     ["2F","銑磨工場"],["2F","銑床工場"],["2F","機電教室"],
     ["3F","儀器室"],["3F","精測教室"],["3F","製圖教室"],["3F","電繪教室"],
     ["4F","基礎加工場"],["4F","視聽教室"],["4F","作品室"],["4F","硬度試驗室"],["4F","火花試驗室"],["4F","拋光試驗室"]
-  ].map(([floor,name],i)=>({id:"V"+String(i+1).padStart(2,"0"), floor, name, active:true, order:i+1}));
+  ].map(([floor,name],i)=>({id:"V"+String(i+1).padStart(2,"0"), floor, name, active:true, order:i+1, photo:NOTION_PHOTOS[floor+" "+name]||""}));
   const vid = n => (venues.find(v=>v.floor+" "+v.name===n)||{}).id;
   const keys = [];
   // 使用鑰匙（課表使用登記用）：每個場地一把
@@ -434,6 +472,10 @@ function localApi(action, p){
     d.bookings.push(p.booking);
   } else if(action==="cancelBooking"){
     const b=d.bookings.find(x=>x.id===p.id); if(b) b.status="cancel";
+  } else if(action==="uploadPhoto"||action==="setPhoto"){
+    if(p.pin!==(localStorage.getItem(LSKEY+"-pin")||"0000")) throw new Error("密碼錯誤");
+    const v=d.venues.find(x=>x.id===p.venueId); if(!v) throw new Error("找不到場地");
+    v.photo = action==="uploadPhoto" ? p.data : p.url;
   } else if(action==="admin"){
     if(p.pin!==(localStorage.getItem(LSKEY+"-pin")||"0000")) throw new Error("密碼錯誤");
     if(p.table) d[p.table]=p.rows;
@@ -465,7 +507,7 @@ function applyRole(){
   $("#bType button[data-v=borrow]").classList.toggle("hide",!t);
 }
 function normalize(){
-  DB.venues = (DB.venues||[]).map(v=>({...v, active: v.active===true||v.active==="TRUE"||v.active==="true"||v.active===undefined, order:+v.order||0})).sort((a,b)=>a.order-b.order);
+  DB.venues = (DB.venues||[]).map(v=>({...v, photo:v.photo||"", active: v.active===true||v.active==="TRUE"||v.active==="true"||v.active===undefined, order:+v.order||0})).sort((a,b)=>a.order-b.order);
   DB.keys = (DB.keys||[]).map(k=>({...k, venueIds:String(k.venueIds||"")}));
   DB.logs = DB.logs||[]; DB.bookings = DB.bookings||[]; DB.schedule = DB.schedule||[];
   DB.teachers = (DB.teachers||[]).map(t=>typeof t==="string"?{name:t,dept:"",shift:"",active:true}:{...t, active: t.active===undefined||t.active===true||String(t.active).toUpperCase()==="TRUE"}).filter(t=>t.name);
@@ -473,6 +515,7 @@ function normalize(){
   if(!LIVE){ // 舊版本機資料補上名單
     if(!DB.teachers.length) DB.teachers = SEED.teachers.map(t=>({...t}));
     if(!DB.classes.length) DB.classes = SEED.classes.slice();
+    if(!localStorage.getItem(LSKEY+"-photo")){ DB.venues.forEach(v=>{ if(!v.photo) v.photo=NOTION_PHOTOS[v.floor+" "+v.name]||""; }); localStorage.setItem(LSKEY+"-photo","1"); }
     if(!DB.schedule.length && !localStorage.getItem(LSKEY+"-sched")){ DB.schedule = SEED.schedule.map(x=>({...x})); localStorage.setItem(LSKEY+"-sched","1"); }
   }
 }
@@ -530,7 +573,8 @@ function renderDash(){
       ...st.nowBook.map(x=>`<span class="cls">${esc(x.title)}</span> 預約使用中<br>👤 ${esc(x.who)}　🕘 ${hm(x.start)}–${hm(x.end)}<br><span class="meta">（鑰匙尚未領取）</span>`)].join("<br>") : "";
     const bk = [nowTxt, ...st.later.slice(0,2).map(x=>`${x.kind==="class"?"📘":"📅"} ${hm(x.start)}–${hm(x.end)} ${esc(x.title)}・${esc(x.who)}`)].filter(Boolean).join("<br>");
     const avail = keysForVenue(v.id).some(k=>k.status==="in");
-    return `<div class="vcard ${cls}"><div class="row" style="justify-content:space-between"><span class="vname">${esc(v.name)}</span>${badge}</div>
+    const pic = v.photo ? `<img class="vphoto" src="${esc(v.photo)}" alt="${esc(v.floor+" "+v.name)}" loading="lazy" onclick="openPhoto('${v.id}')" onerror="this.outerHTML='<div class=nophoto>照片無法載入</div>'">` : "";
+    return `<div class="vcard ${cls}">${pic}<div class="row" style="justify-content:space-between"><span class="vname">${esc(v.name)}</span>${badge}</div>
       <div class="meta">${who||""}${who&&bk?"<br>":""}${bk||""}${!who&&!bk?"鑰匙在辦公室":""}</div>
       <div class="row"><button class="btn p s" ${avail?"":"disabled"} onclick="${st.nowBook.length?`pickup('${st.nowBook[0].b.id}')`:`openBorrow('${v.id}')`}">${st.nowBook.length?"領取鑰匙":"借用"}</button>${st.out.length?`<button class="btn s" onclick="openReturnLog('${st.out[0].logId}')">歸還</button>`:""}</div></div>`;
   }).join("")}</div></div>`).join("") || `<p class="muted">沒有符合的場地</p>`;
@@ -847,6 +891,7 @@ function renderAdmin(){
   $("#classText").value = DB.classes.join("\n");
   const sf=$("#schedFilter").value; $("#schedFilter").innerHTML=`<option value="">全部場地</option>`+DB.venues.map(v=>`<option value="${v.id}" ${v.id===sf?"selected":""}>${esc(v.floor+" "+v.name)}</option>`).join(""); renderSchedAdmin();
   $("#venueTable").innerHTML = `<tr><th>代碼</th><th>樓層</th><th>名稱</th><th>排序</th><th>啟用</th><th></th></tr>`+DB.venues.map((v,i)=>`<tr data-i="${i}"><td>${esc(v.id)}</td><td><input value="${esc(v.floor)}" data-f="floor" style="width:70px"></td><td><input value="${esc(v.name)}" data-f="name"></td><td><input type="number" value="${v.order}" data-f="order" style="width:70px"></td><td><input type="checkbox" data-f="active" ${v.active?"checked":""} style="width:auto"></td><td><button class="btn s" onclick="this.closest('tr').remove()">刪除</button></td></tr>`).join("");
+  renderPhotoAdmin();
   const vopts = DB.venues.map(v=>`${v.id}=${v.floor} ${v.name}`).join("　");
   $("#keyTable").innerHTML = `<tr><th>代碼</th><th>名稱</th><th>類別</th><th>對應場地代碼<br><span class="meta" style="font-weight:400">多個用逗號</span></th><th>狀態</th><th></th></tr>`+DB.keys.map(k=>`<tr><td>${esc(k.id)}</td><td><input value="${esc(k.name)}" data-f="name"></td><td><select data-f="group">${["使用鑰匙","備用鑰匙-主要場域","備用鑰匙-次要場域"].map(g=>`<option ${g===k.group?"selected":""}>${g}</option>`).join("")}</select></td><td><input value="${esc(k.venueIds)}" data-f="venueIds" title="${esc(vopts)}" style="width:110px"></td><td>${k.status==="out"?`<span class="badge b-busy">${esc(k.holder)}</span>`:`<span class="badge b-free">在</span>`}</td><td><button class="btn s" onclick="this.closest('tr').remove()">刪除</button></td></tr>`).join("");
   renderQR($("#qrGrid"));
@@ -877,6 +922,36 @@ async function saveCodes(){
     $("#cTeacher").value=""; $("#cStudent").value=""; toast("通行碼已更新"); }
   catch(e){ toast("⚠ "+e.message); }
 }
+/* ---------- 場地照片 ---------- */
+function openPhoto(vid){ const v=DB.venues.find(x=>x.id===vid); if(!v||!v.photo) return; $("#phImg").src=v.photo; $("#phCap").textContent=v.floor+" "+v.name; $("#dlgPhoto").showModal(); }
+function renderPhotoAdmin(){
+  $("#photoGrid").innerHTML = DB.venues.map(v=>`<div class="pcard">${v.photo?`<img src="${esc(v.photo)}" alt="" onclick="openPhoto('${v.id}')" style="cursor:zoom-in" onerror="this.outerHTML='<div class=ph>照片無法載入</div>'">`:`<div class="ph">尚無照片</div>`}
+    <div class="pb"><b>${esc(v.floor+" "+v.name)}</b>
+    <div class="row"><label class="btn p s" style="margin:0;text-align:center">${v.photo?"更換":"上傳"}<input type="file" accept="image/*" class="hide" onchange="uploadPhoto('${v.id}',this)"></label><button class="btn s" onclick="photoUrl('${v.id}')">貼網址</button>${v.photo?`<button class="btn s" onclick="removePhoto('${v.id}')">移除</button>`:""}</div></div></div>`).join("");
+}
+function shrink(file, max, q){
+  return new Promise((ok,bad)=>{ const img=new Image(); const u=URL.createObjectURL(file);
+    img.onload=()=>{ const r=Math.min(1,max/Math.max(img.width,img.height)); const c=document.createElement("canvas"); c.width=Math.round(img.width*r); c.height=Math.round(img.height*r);
+      c.getContext("2d").drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(u); ok(c.toDataURL("image/jpeg",q)); };
+    img.onerror=()=>bad(new Error("無法讀取這個圖片檔")); img.src=u; });
+}
+async function uploadPhoto(vid, inp){
+  const f=inp.files[0]; if(!f) return; const v=DB.venues.find(x=>x.id===vid);
+  toast("照片處理中…");
+  try{
+    const data = await shrink(f, LIVE?1600:900, LIVE?0.82:0.7);
+    const ok = await run("uploadPhoto",{pin:ADMIN_PIN, venueId:vid, name:(v.floor+"_"+v.name).replace(/\s/g,"")+".jpg", data}, "照片已更新");
+    if(ok) renderAdmin();
+  }catch(e){ toast("⚠ "+e.message); }
+  inp.value="";
+}
+async function photoUrl(vid){
+  const v=DB.venues.find(x=>x.id===vid); const u=prompt("貼上照片網址（https://…）", v.photo&&!v.photo.startsWith("data:")?v.photo:""); if(u===null) return;
+  if(u && !/^https:\/\//.test(u.trim())) return toast("請貼上 https:// 開頭的網址");
+  if(await run("setPhoto",{pin:ADMIN_PIN, venueId:vid, url:u.trim()}, "照片已更新")) renderAdmin();
+}
+async function removePhoto(vid){ if(!confirm("移除這個場地的照片？")) return; if(await run("setPhoto",{pin:ADMIN_PIN, venueId:vid, url:""}, "已移除")) renderAdmin(); }
+
 async function saveClasses(){ const rows=[...new Set($("#classText").value.split(/\n/).map(s=>s.trim()).filter(Boolean))]; if(await run("admin",{pin:ADMIN_PIN,table:"classes",rows},"班級已儲存")) renderAdmin(); }
 async function saveVenues(){ const rows=readTable("#venueTable",DB.venues,()=>uid("V")).filter(v=>v.name); if(await run("admin",{pin:ADMIN_PIN,table:"venues",rows},"場地已儲存")) renderAdmin(); }
 async function saveKeys(){ const rows=readTable("#keyTable",DB.keys,()=>uid("K")).filter(k=>k.name).map(k=>({status:"in",holder:"",logId:"",since:"",...k})); if(await run("admin",{pin:ADMIN_PIN,table:"keys",rows},"鑰匙已儲存")) renderAdmin(); }
