@@ -192,14 +192,19 @@ function toDisplay(field, v) { const m = DISPLAY[field]; return m && m[v] ? m[v]
 
 function readTable(t) {
   const def = TABLES[t], sh = sheet(t);
-  const v = sh.getDataRange().getDisplayValues();
+  const rg = sh.getDataRange();
+  const v = rg.getDisplayValues(), raw = rg.getValues();
   const head = v[0];
   const idx = {};
   Object.keys(def.cols).forEach(f => idx[f] = head.indexOf(def.cols[f]));
-  return v.slice(1).filter(r => r.join("") !== "").map(r => {
+  return v.slice(1).map((r, i) => ({ r: r, x: raw[i + 1] })).filter(o => o.r.join("") !== "").map(({ r, x }) => {
     const o = {};
     Object.keys(def.cols).forEach(f => { if (idx[f] >= 0) o[f] = toInternal(f, r[idx[f]]); });
-    if ("active" in def.cols) o.active = String(o.active).toUpperCase() !== "FALSE";
+    // 「啟用」用原始值判斷：勾選框 true，或文字 TRUE／是／V 都算啟用；空白也算啟用
+    if ("active" in def.cols) {
+      const a = idx.active >= 0 ? x[idx.active] : "";
+      o.active = a === true || a === "" || /^(TRUE|是|V|Y|1)$/i.test(String(a).trim());
+    }
     return o;
   });
 }
@@ -215,9 +220,11 @@ function writeTable(t, rows) {
     if (f === "active") return x === false || String(x).toUpperCase() === "FALSE" ? false : true;
     return x === undefined || x === null ? "" : String(toDisplay(f, x));
   }));
-  const rg = sh.getRange(2, 1, data.length, fields.length);
-  rg.setNumberFormat("@").setValues(data);
   const ai = fields.indexOf("active");
+  // 文字格式只套在非「啟用」欄，啟用欄寫入真正的 true/false 再加勾選框
+  fields.forEach((f, i) => { if (i !== ai) sh.getRange(2, i + 1, data.length, 1).setNumberFormat("@"); });
+  if (ai >= 0) sh.getRange(2, ai + 1, data.length, 1).setNumberFormat("General");
+  sh.getRange(2, 1, data.length, fields.length).setValues(data);
   if (ai >= 0) sh.getRange(2, ai + 1, data.length, 1).insertCheckboxes();
 }
 function loadAll() {
@@ -360,4 +367,10 @@ function importNotionPhotos() {
   });
   writeTable("venues", venues);
   Logger.log(log.join("\n"));
+}
+
+/* ---------- 修正「啟用」勾選框（舊版寫成文字，選 fixCheckboxes 執行一次可修正試算表顯示） ---------- */
+function fixCheckboxes() {
+  ["teachers", "venues"].forEach(t => writeTable(t, readTable(t)));
+  Logger.log("教師名單、場地的「啟用」欄已修正");
 }
