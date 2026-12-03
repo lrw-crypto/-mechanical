@@ -24,7 +24,10 @@ const DISPLAY = {
 
 /* ---------- 網頁入口 ---------- */
 // 1) GitHub Pages 用 fetch 呼叫（API_URL 模式）
-function doPost(e) { return json(handleObj(JSON.parse(e.postData.contents))); }
+function doPost(e) {
+  if (!e || !e.postData) throw new Error("doPost 是給網站呼叫的，不能在編輯器直接執行。第一次使用請在上方函式選單改選「setup」再按執行。");
+  return json(handleObj(JSON.parse(e.postData.contents)));
+}
 // 2) 直接由 Apps Script 提供網頁（限校內 Google 帳號時用）：專案中新增 HTML 檔「index」貼上 index.html
 function doGet() {
   try {
