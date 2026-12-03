@@ -234,7 +234,17 @@ function json(o) {
 }
 
 /* ---------- 第一次使用：執行 setup 建立所有工作表與預設資料（與 Notion 相同） ---------- */
-function setup() {
+function setup() { setupCore(false); }
+
+/* ---------- 修復：只補空白的工作表（教師名單、班級、場地、鑰匙、課表），不動借還紀錄與預約 ---------- */
+function repairData() { setupCore(true); }
+
+function setupCore(onlyEmpty) {
+  const done = [];
+  const put = (t, rows) => {
+    if (onlyEmpty && readTable(t).length) { done.push(TABLES[t].sheet + "：已有資料，略過"); return; }
+    writeTable(t, rows); done.push(TABLES[t].sheet + "：已寫入 " + rows.length + " 筆");
+  };
   const T = [["魏聰賢","機械科","日間"],["張見賓","機械科","日間"],["黃俊仁","機械科","日間"],["倪永寬","機械科","日間"],["陳孟漢","機械科","日間"],
     ["藍文祥","機械科","日間"],["王俊傑","機械科","日間"],["江各明","機械科","日間"],["陳永正","機械科","日間"],["徐芷緣","機械科","日間"],
     ["陳敬文","機械科","日間"],["陳世斌","機械科","夜間"],["彭賢義","機械科","夜間"],["楊辰文","機械科","夜間"],["花翊豪","配管科","日間"],
@@ -252,12 +262,12 @@ function setup() {
   ["1F 東側樓梯","1F 油庫","1F 空壓室","1F 西側樓梯","1F 西側電器室","1F 辦公室","2F 機電內木門","2F 機電進校","2F 空壓機室","2F 選手室","3F 教師研究室","3F 電源箱","3F 電繪教室(實物測繪櫃)","3F 電繪教室(電腦桌)","3F 電繪選手室","4F 器材室","4F 空壓室","4F 頂樓鑰匙"]
     .forEach((n, i) => keys.push({ id: "T" + ("0" + (i + 1)).slice(-2), name: n, group: "備用鑰匙-次要場域", venueIds: "", status: "in" }));
 
-  writeTable("teachers", T.map(t => ({ name: t[0], dept: t[1], shift: t[2], active: true })));
-  writeTable("classes", C.map(c => ({ name: c })));
-  writeTable("venues", venues);
-  writeTable("keys", keys);
+  put("teachers", T.map(t => ({ name: t[0], dept: t[1], shift: t[2], active: true })));
+  put("classes", C.map(c => ({ name: c })));
+  put("venues", venues);
+  put("keys", keys);
   sheet("logs"); sheet("bookings");
-  importSchedule();
+  if (!onlyEmpty || !readTable("schedule").length) { importSchedule(); done.push("課表：已匯入"); } else done.push("課表：已有資料，略過");
 
   // 說明頁
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -284,6 +294,7 @@ function setup() {
   if (!P.getProperty("ADMIN_PIN")) P.setProperty("ADMIN_PIN", "0000");
   if (!P.getProperty("TEACHER_CODE")) P.setProperty("TEACHER_CODE", "mech1234");
   if (!P.getProperty("STUDENT_CODE")) P.setProperty("STUDENT_CODE", "stu1234");
+  Logger.log(done.join("\n"));
 }
 
 /* ---------- 匯入 114-2 工場課表（每堂 3 節）：已執行過 setup 的試算表，選 importSchedule 執行一次即可 ---------- */
