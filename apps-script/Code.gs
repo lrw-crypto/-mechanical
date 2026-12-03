@@ -1,29 +1,51 @@
 /**
- * 機械科 實習工場場地管理系統 — Google Apps Script 後端
- * 資料存在這份 Google 試算表的 5 個工作表：venues / keys / logs / bookings / teachers
+ * 機械科 實習工場場地管理系統 — Google 試算表後端
+ *
+ * 資料就是這份試算表的 7 個工作表（中文欄位，可直接在試算表裡編輯）：
+ *   教師名單 / 班級 / 場地 / 鑰匙 / 借還紀錄 / 預約 / 說明
+ * 第一次使用：在 Apps Script 編輯器選 setup → 執行。
  * 部署方式見 README.md
  */
+
+// 工作表名稱、欄位（程式欄位 → 試算表中文標題）
 const TABLES = {
-  venues:   ["id","floor","name","active","order"],
-  keys:     ["id","name","group","venueIds","status","holder","logId","since"],
-  logs:     ["id","type","teacher","keyIds","keyNames","venueIds","purpose","outAt","dueAt","inAt","returnedBy","note"],
-  bookings: ["id","teacher","venueId","purpose","start","end","note","status","logId","createdAt"],
-  teachers: ["name"]
+  teachers: { sheet: "教師名單", cols: { name: "姓名", dept: "科別", shift: "日夜間", active: "啟用" } },
+  classes:  { sheet: "班級",     cols: { name: "班級" } },
+  venues:   { sheet: "場地",     cols: { id: "代碼", floor: "樓層", name: "名稱", active: "啟用", order: "排序" } },
+  keys:     { sheet: "鑰匙",     cols: { id: "代碼", name: "名稱", group: "類別", venueIds: "對應場地代碼", status: "狀態", holder: "借用教師", logId: "紀錄代碼", since: "借出時間" } },
+  logs:     { sheet: "借還紀錄", cols: { id: "代碼", outAt: "借出時間", type: "類型", teacher: "教師", receiver: "領取人", className: "班級", keyNames: "鑰匙", purpose: "事由", dueAt: "預計歸還", inAt: "歸還時間", returnedBy: "歸還人", note: "備註", keyIds: "鑰匙代碼", venueIds: "場地代碼" } },
+  bookings: { sheet: "預約",     cols: { id: "代碼", start: "開始", end: "結束", venueId: "場地代碼", teacher: "教師", purpose: "事由", note: "備註", status: "狀態", logId: "紀錄代碼", createdAt: "建立時間" } }
+};
+// 試算表上顯示中文、程式內部用代碼
+const DISPLAY = {
+  type:   { use: "課表使用", borrow: "非課表借用" },
+  status: { in: "在辦公室", out: "借出中", booked: "預約", picked: "已領鑰匙", done: "已結束", cancel: "已取消" }
 };
 
+/* ---------- 網頁入口 ---------- */
+// 1) GitHub Pages 用 fetch 呼叫（API_URL 模式）
+function doPost(e) { return json(handleObj(JSON.parse(e.postData.contents))); }
+// 2) 直接由 Apps Script 提供網頁（限校內 Google 帳號時用）：專案中新增 HTML 檔「index」貼上 index.html
 function doGet() {
-  return json({ ok: true, data: "場地管理 API 運作中" });
+  try {
+    return HtmlService.createHtmlOutputFromFile("index")
+      .setTitle("機械科｜實習工場場地管理系統")
+      .addMetaTag("viewport", "width=device-width, initial-scale=1")
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  } catch (err) {
+    return json({ ok: true, data: "場地管理 API 運作中" });
+  }
 }
+// 給網頁內 google.script.run 呼叫
+function handle(body) { return JSON.stringify(handleObj(JSON.parse(body))); }
 
-function doPost(e) {
+function handleObj(p) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const p = JSON.parse(e.postData.contents);
     const d = loadAll();
     const a = p.action;
-
-    if (a === "load") return json({ ok: true, data: d });
+    if (a === "load") return { ok: true, data: d };
 
     if (a === "borrow") {
       p.keyIds.forEach(id => {
@@ -50,10 +72,7 @@ function doPost(e) {
       }
       saveTables(d, ["logs", "keys", "bookings"]);
     }
-    else if (a === "book") {
-      d.bookings.push(p.booking);
-      saveTables(d, ["bookings"]);
-    }
+    else if (a === "book") { d.bookings.push(p.booking); saveTables(d, ["bookings"]); }
     else if (a === "cancelBooking") {
       const b = d.bookings.find(x => x.id === p.id); if (b) b.status = "cancel";
       saveTables(d, ["bookings"]);
@@ -63,60 +82,91 @@ function doPost(e) {
       if (String(p.pin) !== pin) throw new Error("密碼錯誤");
       if (p.table) {
         if (!TABLES[p.table]) throw new Error("未知資料表");
-        d[p.table] = p.table === "teachers" ? p.rows.map(n => (typeof n === "string" ? { name: n } : n)) : p.rows;
+        d[p.table] = p.rows;
         saveTables(d, [p.table]);
       }
     }
     else throw new Error("未知動作");
-
-    return json({ ok: true, data: loadAll() });
+    return { ok: true, data: loadAll() };
   } catch (err) {
-    return json({ ok: false, error: err.message });
+    return { ok: false, error: err.message };
   } finally {
     lock.releaseLock();
   }
 }
 
 /* ---------- 試算表讀寫 ---------- */
-function sheet(name) {
+function sheet(t) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName(name);
-  if (!sh) { sh = ss.insertSheet(name); sh.appendRow(TABLES[name]); sh.setFrozenRows(1); }
+  const def = TABLES[t];
+  let sh = ss.getSheetByName(def.sheet);
+  if (!sh) {
+    sh = ss.insertSheet(def.sheet);
+    const head = Object.values(def.cols);
+    sh.getRange(1, 1, 1, head.length).setValues([head]).setFontWeight("bold").setBackground("#123a7a").setFontColor("#ffffff");
+    sh.setFrozenRows(1);
+  }
   return sh;
 }
-function readTable(name) {
-  const sh = sheet(name);
+function toInternal(field, v) {
+  const m = DISPLAY[field]; if (!m) return v;
+  for (const k in m) if (m[k] === v) return k;
+  return v;
+}
+function toDisplay(field, v) { const m = DISPLAY[field]; return m && m[v] ? m[v] : v; }
+
+function readTable(t) {
+  const def = TABLES[t], sh = sheet(t);
   const v = sh.getDataRange().getDisplayValues();
   const head = v[0];
+  const idx = {};
+  Object.keys(def.cols).forEach(f => idx[f] = head.indexOf(def.cols[f]));
   return v.slice(1).filter(r => r.join("") !== "").map(r => {
-    const o = {}; head.forEach((h, i) => o[h] = r[i]); return o;
+    const o = {};
+    Object.keys(def.cols).forEach(f => { if (idx[f] >= 0) o[f] = toInternal(f, r[idx[f]]); });
+    if ("active" in def.cols) o.active = String(o.active).toUpperCase() !== "FALSE";
+    return o;
   });
 }
-function writeTable(name, rows) {
-  const sh = sheet(name), cols = TABLES[name];
-  sh.clearContents();
-  const data = [cols].concat(rows.map(o => cols.map(c => o[c] === undefined || o[c] === null ? "" : String(o[c]))));
-  sh.getRange(1, 1, data.length, cols.length).setNumberFormat("@").setValues(data);
+function writeTable(t, rows) {
+  const def = TABLES[t], sh = sheet(t), fields = Object.keys(def.cols);
+  const last = sh.getLastRow();
+  if (last > 1) sh.getRange(2, 1, last - 1, Math.max(sh.getLastColumn(), fields.length)).clearContent();
+  if (!rows.length) return;
+  const data = rows.map(o => fields.map(f => {
+    let x = (typeof o === "string" && f === "name") ? o : o[f];
+    if (f === "active") return x === false || String(x).toUpperCase() === "FALSE" ? false : true;
+    return x === undefined || x === null ? "" : String(toDisplay(f, x));
+  }));
+  const rg = sh.getRange(2, 1, data.length, fields.length);
+  rg.setNumberFormat("@").setValues(data);
+  const ai = fields.indexOf("active");
+  if (ai >= 0) sh.getRange(2, ai + 1, data.length, 1).insertCheckboxes();
 }
 function loadAll() {
   const d = {};
   Object.keys(TABLES).forEach(t => d[t] = readTable(t));
-  d.teachers = d.teachers.map(t => t.name);
+  d.classes = d.classes.map(c => c.name);
   return d;
 }
 function saveTables(d, names) {
-  names.forEach(n => writeTable(n, n === "teachers" ? d.teachers.map(x => typeof x === "string" ? { name: x } : x) : d[n]));
+  names.forEach(n => writeTable(n, n === "classes" ? d.classes.map(c => (typeof c === "string" ? { name: c } : c)) : d[n]));
 }
 function json(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
 
-/* ---------- 第一次使用：在編輯器選 setup 執行一次，建立預設場地與鑰匙 ---------- */
+/* ---------- 第一次使用：執行 setup 建立所有工作表與預設資料（與 Notion 相同） ---------- */
 function setup() {
+  const T = [["魏聰賢","機械科","日間"],["張見賓","機械科","日間"],["黃俊仁","機械科","日間"],["倪永寬","機械科","日間"],["陳孟漢","機械科","日間"],
+    ["藍文祥","機械科","日間"],["王俊傑","機械科","日間"],["江各明","機械科","日間"],["陳永正","機械科","日間"],["徐芷緣","機械科","日間"],
+    ["陳敬文","機械科","日間"],["陳世斌","機械科","夜間"],["彭賢義","機械科","夜間"],["楊辰文","機械科","夜間"],["花翊豪","配管科","日間"],
+    ["柯岳利","機械科","日間"],["吳坤霖","機械科","日間"],["曾玟淵","機械科","夜間"],["倪祥維","配管科","日間"],["張祐菘","機械科","日間"]];
+  const C = ["機一1","機一2","機二1","機二2","機三1","機三2","配管科","機械科(進修部)","教職員","無人機足球社團"];
   const V = [["1F","車床工場"],["1F","綜合加工場"],["1F","CNC工場"],["2F","銑磨工場"],["2F","銑床工場"],["2F","機電教室"],
     ["3F","儀器室"],["3F","精測教室"],["3F","製圖教室"],["3F","電繪教室"],
     ["4F","基礎加工場"],["4F","視聽教室"],["4F","作品室"],["4F","硬度試驗室"],["4F","火花試驗室"],["4F","拋光試驗室"]];
-  const venues = V.map((x, i) => ({ id: "V" + ("0" + (i + 1)).slice(-2), floor: x[0], name: x[1], active: "TRUE", order: i + 1 }));
+  const venues = V.map((x, i) => ({ id: "V" + ("0" + (i + 1)).slice(-2), floor: x[0], name: x[1], active: true, order: i + 1 }));
   const vid = n => { const v = venues.find(v => v.floor + " " + v.name === n); return v ? v.id : ""; };
   const keys = venues.map(v => ({ id: "K" + v.id.slice(1), name: v.floor + " " + v.name, group: "使用鑰匙", venueIds: v.id, status: "in" }));
   ["1F CNC工場","1F 綜合加工場","1F 車床工場","2F 機電教室","2F 銑床工場","2F 銑磨工場","3F 儀器室","3F 精測教室","3F 製圖教室","3F 電繪教室","4F 作品室","4F 基礎加工場","4F 研磨室","4F 硬度、火花試驗室","4F 視聽教室"]
@@ -124,9 +174,33 @@ function setup() {
       venueIds: vid(n) || (n === "4F 硬度、火花試驗室" ? vid("4F 硬度試驗室") + "," + vid("4F 火花試驗室") : ""), status: "in" }));
   ["1F 東側樓梯","1F 油庫","1F 空壓室","1F 西側樓梯","1F 西側電器室","1F 辦公室","2F 機電內木門","2F 機電進校","2F 空壓機室","2F 選手室","3F 教師研究室","3F 電源箱","3F 電繪教室(實物測繪櫃)","3F 電繪教室(電腦桌)","3F 電繪選手室","4F 器材室","4F 空壓室","4F 頂樓鑰匙"]
     .forEach((n, i) => keys.push({ id: "T" + ("0" + (i + 1)).slice(-2), name: n, group: "備用鑰匙-次要場域", venueIds: "", status: "in" }));
+
+  writeTable("teachers", T.map(t => ({ name: t[0], dept: t[1], shift: t[2], active: true })));
+  writeTable("classes", C.map(c => ({ name: c })));
   writeTable("venues", venues);
   writeTable("keys", keys);
-  ["logs", "bookings", "teachers"].forEach(t => sheet(t));
+  sheet("logs"); sheet("bookings");
+
+  // 說明頁
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let h = ss.getSheetByName("說明") || ss.insertSheet("說明", 0);
+  h.clear();
+  h.getRange(1, 1, 9, 1).setValues([
+    ["機械科 實習工場場地管理系統｜資料後台"],
+    ["・教師名單、班級、場地、鑰匙：可直接在這裡新增／修改，網站重新整理即生效。"],
+    ["・「啟用」取消勾選 = 不出現在網站選單，但保留歷史紀錄（不要整列刪除）。"],
+    ["・代碼欄位請勿修改；新增場地或鑰匙時代碼請自取不重複的值（如 V17、T19）。"],
+    ["・鑰匙的「對應場地代碼」填場地代碼，多個用逗號，例如 V14,V15。"],
+    ["・借還紀錄、預約：由網站自動寫入，建議只看不改；可用「資料 → 建立篩選器」或樞紐分析表統計。"],
+    ["・鑰匙「狀態」若需手動修正：改成「在辦公室」並清空借用教師、紀錄代碼、借出時間。"],
+    ["・管理密碼：擴充功能 → Apps Script → 專案設定 → 指令碼屬性 ADMIN_PIN。"],
+    ["・檔案 → 版本記錄 可還原任何時間點的資料。"]
+  ]);
+  h.getRange(1, 1).setFontSize(14).setFontWeight("bold");
+  h.setColumnWidth(1, 720);
+  const s1 = ss.getSheetByName("工作表1") || ss.getSheetByName("Sheet1");
+  if (s1 && ss.getSheets().length > 1 && s1.getLastRow() === 0) ss.deleteSheet(s1);
+
   if (!PropertiesService.getScriptProperties().getProperty("ADMIN_PIN"))
     PropertiesService.getScriptProperties().setProperty("ADMIN_PIN", "0000");
 }

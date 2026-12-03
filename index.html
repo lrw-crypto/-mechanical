@@ -11,7 +11,8 @@ window.APP_CONFIG = {
   API_URL: "",            // 例：https://script.google.com/macros/s/xxxx/exec ；留空＝單機示範模式（資料只存在這台瀏覽器）
   SCHOOL: "機械科",
   TITLE: "實習工場場地管理系統",
-  DEFAULT_RETURN: "17:00"  // 借用時預設歸還時間
+  DEFAULT_RETURN: "17:00", // 借用時預設歸還時間
+  QR_BASE: ""              // QR Code 連結網址；留空＝目前網址。改由 Apps Script 提供網頁時，填 Apps Script 的 /exec 網址
 };
 </script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
@@ -197,9 +198,15 @@ dialog::backdrop{background:rgba(13,27,52,.45)}
     <div id="adminBody" class="hide">
       <div class="box">
         <h2>教師名單</h2>
-        <div class="meta">一行一位，借用時可直接點選（也可手動輸入新名字）。</div>
-        <textarea id="teacherText" style="min-height:140px"></textarea>
-        <div class="row" style="margin-top:8px"><button class="btn p" onclick="saveTeachers()">儲存名單</button></div>
+        <div class="meta">已匯入 Notion「選項｜教師姓名(資料庫)」全部 20 位。取消「啟用」即不出現在選單，但保留歷史紀錄。</div>
+        <div class="tw"><table id="teacherTable"></table></div>
+        <div class="row" style="margin-top:8px"><button class="btn" onclick="addTeacher()">＋ 新增教師</button><button class="btn p" onclick="saveTeachers()">儲存教師名單</button></div>
+      </div>
+      <div class="box">
+        <h2>班級</h2>
+        <div class="meta">一行一個，對應 Notion「選項｜班級(資料庫)」。</div>
+        <textarea id="classText" style="min-height:120px"></textarea>
+        <div class="row" style="margin-top:8px"><button class="btn p" onclick="saveClasses()">儲存班級</button></div>
       </div>
       <div class="box">
         <h2>場地</h2>
@@ -240,8 +247,12 @@ dialog::backdrop{background:rgba(13,27,52,.45)}
     <label>使用類型</label>
     <div class="seg" id="bType"><button data-v="use" class="on">課表使用</button><button data-v="borrow">非課表借用</button></div>
     <div class="meta" id="bTypeHint" style="margin-top:4px"></div>
-    <label>教師姓名</label>
-    <input id="bTeacher" list="teacherList" placeholder="輸入或選擇姓名" autocomplete="off">
+    <label>授課／負責教師</label>
+    <select id="bTeacher" class="tsel"></select>
+    <div class="f2">
+      <div><label id="bRecvLbl">領取人姓名</label><input id="bRecv" placeholder="領取鑰匙的學生或教師"></div>
+      <div><label>班級</label><select id="bClass" class="csel"></select></div>
+    </div>
     <label>借用鑰匙（可多選）</label>
     <div class="keylist" id="bKeys"></div>
     <div id="bPurposeWrap"><label>事由／課程</label><input id="bPurpose" placeholder="例：國技班練習、熱處理乙級練習"></div>
@@ -264,7 +275,7 @@ dialog::backdrop{background:rgba(13,27,52,.45)}
 <dialog id="dlgBook">
   <div class="dh"><span>非課表借用預約</span><button onclick="closeDlg('dlgBook')">×</button></div>
   <div class="db">
-    <label>教師姓名</label><input id="kTeacher" list="teacherList" autocomplete="off">
+    <label>教師姓名</label><select id="kTeacher" class="tsel"></select>
     <label>場地</label><select id="kVenue"></select>
     <label>事由</label><input id="kPurpose" placeholder="例：社團、補修、競賽練習">
     <div class="f2">
@@ -284,7 +295,6 @@ dialog::backdrop{background:rgba(13,27,52,.45)}
   <div class="df" id="iFoot"></div>
 </dialog>
 
-<datalist id="teacherList"></datalist>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -309,20 +319,34 @@ const SEED = (() => {
   // 備用鑰匙｜次要場域
   const sSub = ["1F 東側樓梯","1F 油庫","1F 空壓室","1F 西側樓梯","1F 西側電器室","1F 辦公室","2F 機電內木門","2F 機電進校","2F 空壓機室","2F 選手室","3F 教師研究室","3F 電源箱","3F 電繪教室(實物測繪櫃)","3F 電繪教室(電腦桌)","3F 電繪選手室","4F 器材室","4F 空壓室","4F 頂樓鑰匙"];
   sSub.forEach((n,i)=>keys.push({id:"T"+String(i+1).padStart(2,"0"), name:n, group:"備用鑰匙-次要場域", venueIds:"", status:"in", holder:"", logId:"", since:""}));
-  return {venues, keys, logs:[], bookings:[], teachers:[]};
+  // 教師（Notion「選項｜教師姓名(資料庫)」）
+  const teachers = [
+    ["魏聰賢","機械科","日間"],["張見賓","機械科","日間"],["黃俊仁","機械科","日間"],["倪永寬","機械科","日間"],["陳孟漢","機械科","日間"],
+    ["藍文祥","機械科","日間"],["王俊傑","機械科","日間"],["江各明","機械科","日間"],["陳永正","機械科","日間"],["徐芷緣","機械科","日間"],
+    ["陳敬文","機械科","日間"],["陳世斌","機械科","夜間"],["彭賢義","機械科","夜間"],["楊辰文","機械科","夜間"],["花翊豪","配管科","日間"],
+    ["柯岳利","機械科","日間"],["吳坤霖","機械科","日間"],["曾玟淵","機械科","夜間"],["倪祥維","配管科","日間"],["張祐菘","機械科","日間"]
+  ].map(([name,dept,shift])=>({name,dept,shift,active:true}));
+  // 班級（Notion「選項｜班級(資料庫)」）
+  const classes = ["機一1","機一2","機二1","機二2","機三1","機三2","配管科","機械科(進修部)","教職員","無人機足球社團"];
+  return {venues, keys, logs:[], bookings:[], teachers, classes};
 })();
 
 /* ================= 資料層：本機 / Google Apps Script ================= */
 const CFG = window.APP_CONFIG;
-const LIVE = !!CFG.API_URL;
+const GAS = !!(window.google && google.script && google.script.run);
+const LIVE = GAS || !!CFG.API_URL;
 const LSKEY = "venue-mgmt-v1";
-let DB = {venues:[],keys:[],logs:[],bookings:[],teachers:[]};
+let DB = {venues:[],keys:[],logs:[],bookings:[],teachers:[],classes:[]};
 let ADMIN_PIN = "";
 
 function lsLoad(){ try{ const s=localStorage.getItem(LSKEY); return s?JSON.parse(s):null; }catch(e){ return null; } }
 function lsSave(){ try{ localStorage.setItem(LSKEY, JSON.stringify(DB)); }catch(e){} }
 
 async function api(action, payload={}){
+  if(GAS){ // 由 Apps Script 直接提供網頁時（限校內帳號）
+    const j = await new Promise((ok,bad)=>google.script.run.withSuccessHandler(ok).withFailureHandler(bad).handle(JSON.stringify({action,...payload})));
+    const o = typeof j==="string"?JSON.parse(j):j; if(!o.ok) throw new Error(o.error||"伺服器錯誤"); return o.data;
+  }
   if(!LIVE) return localApi(action, payload);
   const r = await fetch(CFG.API_URL, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body:JSON.stringify({action, ...payload})});
   const j = await r.json();
@@ -370,7 +394,12 @@ function normalize(){
   DB.venues = (DB.venues||[]).map(v=>({...v, active: v.active===true||v.active==="TRUE"||v.active==="true"||v.active===undefined, order:+v.order||0})).sort((a,b)=>a.order-b.order);
   DB.keys = (DB.keys||[]).map(k=>({...k, venueIds:String(k.venueIds||"")}));
   DB.logs = DB.logs||[]; DB.bookings = DB.bookings||[];
-  DB.teachers = (DB.teachers||[]).map(t=>typeof t==="string"?t:t.name).filter(Boolean);
+  DB.teachers = (DB.teachers||[]).map(t=>typeof t==="string"?{name:t,dept:"",shift:"",active:true}:{...t, active: t.active===undefined||t.active===true||String(t.active).toUpperCase()==="TRUE"}).filter(t=>t.name);
+  DB.classes = (DB.classes||[]).map(c=>typeof c==="string"?c:c.name).filter(Boolean);
+  if(!LIVE){ // 舊版本機資料補上名單
+    if(!DB.teachers.length) DB.teachers = SEED.teachers.map(t=>({...t}));
+    if(!DB.classes.length) DB.classes = SEED.classes.slice();
+  }
 }
 async function run(action, payload, okMsg){
   try{ const d = await api(action, payload); if(d){ DB=d; normalize(); } else await refresh(true); renderAll(); if(okMsg) toast(okMsg); return true; }
@@ -445,6 +474,8 @@ function openBorrow(vid, keyIds, booking){
   if(keyIds && !booking) bState.type="borrow";
   $("#bTitle").textContent = vid ? "借用｜"+venueName(vid) : "借用鑰匙";
   $("#bTeacher").value = booking?booking.teacher:(localStorage.getItem("lastTeacher")||"");
+  $("#bRecv").value = booking?(booking.receiver||""):"";
+  $("#bClass").value = booking?(booking.className||""):(localStorage.getItem("lastClass")||"");
   $("#bPurpose").value = booking?booking.purpose:"";
   $("#bNote").value = booking?(booking.note||""):"";
   $("#bDue").value = booking?booking.end.slice(0,16):defaultDue();
@@ -457,6 +488,7 @@ function setType(t){
   document.querySelectorAll("#bType button").forEach(b=>b.classList.toggle("on",b.dataset.v===t));
   $("#bTypeHint").textContent = t==="use" ? "課表排定的課程：借「使用鑰匙」。" : "非課表時段（社團、練習、補修…）：借「備用鑰匙」，請填事由。";
   $("#bPurposeWrap").querySelector("label").textContent = t==="use" ? "課程（選填）" : "事由（必填）";
+  $("#bRecvLbl").textContent = t==="use" ? "領取人姓名（必填）" : "領取人姓名（選填，預設為教師）";
   let pre = bState.preset;
   if(!pre && bState.vid){
     const ks = keysForVenue(bState.vid).filter(k=>k.status==="in");
@@ -479,24 +511,28 @@ async function submitBorrow(){
   const teacher = $("#bTeacher").value.trim();
   const keyIds = [...document.querySelectorAll("#bKeys input:checked")].map(i=>i.value);
   const purpose = $("#bPurpose").value.trim();
-  if(!teacher) return toast("請填寫教師姓名");
+  const receiver = $("#bRecv").value.trim() || (bState.type==="borrow"?teacher:"");
+  const className = $("#bClass").value;
+  if(!teacher) return toast("請選擇教師");
+  if(bState.type==="use" && !receiver) return toast("請填寫領取人姓名");
+  if(bState.type==="use" && !className) return toast("請選擇班級");
   if(!keyIds.length) return toast("請至少選一把鑰匙");
   if(bState.type==="borrow" && !purpose) return toast("非課表借用請填寫事由");
   const venues = [...new Set(keyIds.flatMap(k=>(DB.keys.find(x=>x.id===k)||{venueIds:""}).venueIds.split(",").filter(Boolean)))];
-  const log = {id:uid("L"), type:bState.type, teacher, keyIds:keyIds.join(","), keyNames:keyIds.map(keyName).join("、"), venueIds:venues.join(","), purpose, outAt:nowStr(), dueAt:$("#bDue").value, inAt:"", note:$("#bNote").value.trim(), returnedBy:""};
+  const log = {id:uid("L"), type:bState.type, teacher, receiver, className, keyIds:keyIds.join(","), keyNames:keyIds.map(keyName).join("、"), venueIds:venues.join(","), purpose, outAt:nowStr(), dueAt:$("#bDue").value, inAt:"", note:$("#bNote").value.trim(), returnedBy:""};
   $("#bOk").disabled = true;
   const ok = await run("borrow", {keyIds, log, bookingId:bState.bookingId}, "已借出："+log.keyNames);
   $("#bOk").disabled = false;
-  if(ok){ localStorage.setItem("lastTeacher", teacher); closeDlg("dlgBorrow"); }
+  if(ok){ localStorage.setItem("lastTeacher", teacher); if(className) localStorage.setItem("lastClass", className); closeDlg("dlgBorrow"); }
 }
 
 /* ================= 歸還 ================= */
 function openReturnLog(logId){
   const log = DB.logs.find(l=>l.id===logId); if(!log) return toast("找不到借用紀錄，請按更新");
   const outKeys = DB.keys.filter(k=>k.logId===logId);
-  $("#rBody").innerHTML = `<p><b>${esc(log.teacher)}</b>　${log.type==="use"?"課表使用":"非課表借用"}${log.purpose?"・"+esc(log.purpose):""}<br><span class="meta">借出 ${fmt(log.outAt)}　預計歸還 ${fmt(log.dueAt)}</span></p>
+  $("#rBody").innerHTML = `<p><b>${esc(log.teacher)}</b>${log.receiver&&log.receiver!==log.teacher?"（領取："+esc(log.receiver)+(log.className?"・"+esc(log.className):"")+"）":""}　${log.type==="use"?"課表使用":"非課表借用"}${log.purpose?"・"+esc(log.purpose):""}<br><span class="meta">借出 ${fmt(log.outAt)}　預計歸還 ${fmt(log.dueAt)}</span></p>
     <label>要歸還的鑰匙</label><div class="keylist">${outKeys.map(k=>`<label><input type="checkbox" value="${k.id}" checked>${esc(k.name)}</label>`).join("")}</div>
-    <label>歸還人（如代還請填）</label><input id="rBy" value="${esc(log.teacher)}">`;
+    <label>歸還人（如代還請填）</label><input id="rBy" value="${esc(log.receiver||log.teacher)}">`;
   $("#rOk").onclick = async ()=>{
     const ids=[...document.querySelectorAll("#rBody .keylist input:checked")].map(i=>i.value);
     if(!ids.length) return toast("請勾選要歸還的鑰匙");
@@ -506,14 +542,14 @@ function openReturnLog(logId){
 }
 function renderMine(){
   const sel = $("#mineTeacher");
-  const names = [...new Set([...DB.teachers, ...DB.logs.filter(l=>!l.inAt).map(l=>l.teacher)])];
+  const names = [...new Set([...DB.teachers.filter(t=>t.active).map(t=>t.name), ...DB.logs.filter(l=>!l.inAt).map(l=>l.teacher)])];
   const cur = sel.value || localStorage.getItem("lastTeacher") || "";
   sel.innerHTML = `<option value="">全部借出中</option>`+names.map(n=>`<option ${n===cur?"selected":""}>${esc(n)}</option>`).join("");
   const open = DB.logs.filter(l=>!l.inAt && (!sel.value || l.teacher===sel.value)).sort((a,b)=>a.outAt<b.outAt?1:-1);
   $("#mineList").innerHTML = open.map(l=>{
     const over = l.dueAt && new Date(l.dueAt)<new Date();
     const ks = DB.keys.filter(k=>k.logId===l.id).map(k=>k.name).join("、");
-    return `<div class="mrow"><div><b>${esc(l.teacher)}</b>　<span class="badge ${l.type==="use"?"b-gray":"b-book"}">${l.type==="use"?"課表使用":"非課表借用"}</span><br>🔑 ${esc(ks)}<br><span class="meta">借出 ${fmt(l.outAt)}・預計歸還 <span class="${over?"over":""}">${fmt(l.dueAt)}${over?"（逾時）":""}</span>${l.purpose?"・"+esc(l.purpose):""}</span></div><button class="btn g" onclick="openReturnLog('${l.id}')">歸還</button></div>`;
+    return `<div class="mrow"><div><b>${esc(l.teacher)}</b>${l.receiver&&l.receiver!==l.teacher?`<span class="meta">（領取：${esc(l.receiver)}${l.className?"・"+esc(l.className):""}）</span>`:""}　<span class="badge ${l.type==="use"?"b-gray":"b-book"}">${l.type==="use"?"課表使用":"非課表借用"}</span><br>🔑 ${esc(ks)}<br><span class="meta">借出 ${fmt(l.outAt)}・預計歸還 <span class="${over?"over":""}">${fmt(l.dueAt)}${over?"（逾時）":""}</span>${l.purpose?"・"+esc(l.purpose):""}</span></div><button class="btn g" onclick="openReturnLog('${l.id}')">歸還</button></div>`;
   }).join("") || `<p class="muted">目前沒有借出中的鑰匙 👍</p>`;
 }
 $("#mineTeacher").onchange = renderMine;
@@ -580,20 +616,20 @@ function filteredLogs(){
     if(t && l.type!==t) return false;
     if(s==="out" && l.inAt) return false; if(s==="in" && !l.inAt) return false;
     if(f && l.outAt.slice(0,10)<f) return false; if(to && l.outAt.slice(0,10)>to) return false;
-    if(q && !(l.teacher+l.keyNames+l.purpose+l.note).includes(q)) return false;
+    if(q && !(l.teacher+(l.receiver||"")+(l.className||"")+l.keyNames+l.purpose+l.note).includes(q)) return false;
     return true;
   }).sort((a,b)=>a.outAt<b.outAt?1:-1);
 }
 function renderLogs(){
   const rows = filteredLogs();
-  $("#logTable").innerHTML = `<tr><th>借出時間</th><th>教師</th><th>類型</th><th>鑰匙</th><th>事由</th><th>預計歸還</th><th>歸還時間</th><th>備註</th></tr>`+
+  $("#logTable").innerHTML = `<tr><th>借出時間</th><th>教師</th><th>領取人</th><th>班級</th><th>類型</th><th>鑰匙</th><th>事由</th><th>預計歸還</th><th>歸還時間</th><th>備註</th></tr>`+
     rows.map(l=>{ const over=!l.inAt && l.dueAt && new Date(l.dueAt)<new Date();
-      return `<tr><td>${fmt(l.outAt)}</td><td>${esc(l.teacher)}</td><td>${l.type==="use"?"課表使用":"非課表借用"}</td><td>${esc(l.keyNames)}</td><td>${esc(l.purpose)}</td><td>${fmt(l.dueAt)}</td><td>${l.inAt?fmt(l.inAt)+(l.returnedBy&&l.returnedBy!==l.teacher?"（"+esc(l.returnedBy)+"）":""):`<span class="${over?"over":""}">${over?"逾時未還":"借出中"}</span> <button class="btn s" onclick="openReturnLog('${l.id}')">歸還</button>`}</td><td>${esc(l.note)}</td></tr>`; }).join("")
-    + (rows.length?"":`<tr><td colspan="8" class="muted">沒有紀錄</td></tr>`);
+      return `<tr><td>${fmt(l.outAt)}</td><td>${esc(l.teacher)}</td><td>${esc(l.receiver)}</td><td>${esc(l.className)}</td><td>${l.type==="use"?"課表使用":"非課表借用"}</td><td>${esc(l.keyNames)}</td><td>${esc(l.purpose)}</td><td>${fmt(l.dueAt)}</td><td>${l.inAt?fmt(l.inAt)+(l.returnedBy&&l.returnedBy!==l.teacher?"（"+esc(l.returnedBy)+"）":""):`<span class="${over?"over":""}">${over?"逾時未還":"借出中"}</span> <button class="btn s" onclick="openReturnLog('${l.id}')">歸還</button>`}</td><td>${esc(l.note)}</td></tr>`; }).join("")
+    + (rows.length?"":`<tr><td colspan="10" class="muted">沒有紀錄</td></tr>`);
 }
 ["#lq","#ltype","#lstat","#lfrom","#lto"].forEach(s=>$(s).addEventListener("input",renderLogs));
 function exportCSV(){
-  const rows=[["借出時間","教師","類型","鑰匙","事由","預計歸還","歸還時間","歸還人","備註"],...filteredLogs().map(l=>[l.outAt,l.teacher,l.type==="use"?"課表使用":"非課表借用",l.keyNames,l.purpose,l.dueAt,l.inAt,l.returnedBy,l.note])];
+  const rows=[["借出時間","教師","領取人","班級","類型","鑰匙","事由","預計歸還","歸還時間","歸還人","備註"],...filteredLogs().map(l=>[l.outAt,l.teacher,l.receiver,l.className,l.type==="use"?"課表使用":"非課表借用",l.keyNames,l.purpose,l.dueAt,l.inAt,l.returnedBy,l.note])];
   const csv="﻿"+rows.map(r=>r.map(c=>`"${String(c??"").replace(/"/g,'""')}"`).join(",")).join("\r\n");
   const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"})); a.download="場地借還紀錄_"+dayKey(new Date())+".csv"; a.click();
 }
@@ -606,7 +642,8 @@ async function unlock(){
 }
 function renderAdmin(){
   if(!ADMIN_PIN) return;
-  $("#teacherText").value = DB.teachers.join("\n");
+  $("#teacherTable").innerHTML = `<tr><th>姓名</th><th>科別</th><th>日夜間</th><th>啟用</th><th></th></tr>`+DB.teachers.map(t=>teacherRow(t)).join("");
+  $("#classText").value = DB.classes.join("\n");
   $("#venueTable").innerHTML = `<tr><th>代碼</th><th>樓層</th><th>名稱</th><th>排序</th><th>啟用</th><th></th></tr>`+DB.venues.map((v,i)=>`<tr data-i="${i}"><td>${esc(v.id)}</td><td><input value="${esc(v.floor)}" data-f="floor" style="width:70px"></td><td><input value="${esc(v.name)}" data-f="name"></td><td><input type="number" value="${v.order}" data-f="order" style="width:70px"></td><td><input type="checkbox" data-f="active" ${v.active?"checked":""} style="width:auto"></td><td><button class="btn s" onclick="this.closest('tr').remove()">刪除</button></td></tr>`).join("");
   const vopts = DB.venues.map(v=>`${v.id}=${v.floor} ${v.name}`).join("　");
   $("#keyTable").innerHTML = `<tr><th>代碼</th><th>名稱</th><th>類別</th><th>對應場地代碼<br><span class="meta" style="font-weight:400">多個用逗號</span></th><th>狀態</th><th></th></tr>`+DB.keys.map(k=>`<tr><td>${esc(k.id)}</td><td><input value="${esc(k.name)}" data-f="name"></td><td><select data-f="group">${["使用鑰匙","備用鑰匙-主要場域","備用鑰匙-次要場域"].map(g=>`<option ${g===k.group?"selected":""}>${g}</option>`).join("")}</select></td><td><input value="${esc(k.venueIds)}" data-f="venueIds" title="${esc(vopts)}" style="width:110px"></td><td>${k.status==="out"?`<span class="badge b-busy">${esc(k.holder)}</span>`:`<span class="badge b-free">在</span>`}</td><td><button class="btn s" onclick="this.closest('tr').remove()">刪除</button></td></tr>`).join("");
@@ -624,10 +661,15 @@ function readTable(sel, base, keyFn){
 }
 function addVenue(){ const tr=$("#venueTable").insertRow(); tr.innerHTML=`<td></td><td><input data-f="floor" style="width:70px" value="1F"></td><td><input data-f="name"></td><td><input type="number" data-f="order" value="${DB.venues.length+1}" style="width:70px"></td><td><input type="checkbox" data-f="active" checked style="width:auto"></td><td><button class="btn s" onclick="this.closest('tr').remove()">刪除</button></td>`; }
 function addKey(){ const tr=$("#keyTable").insertRow(); tr.innerHTML=`<td></td><td><input data-f="name"></td><td><select data-f="group"><option>使用鑰匙</option><option>備用鑰匙-主要場域</option><option>備用鑰匙-次要場域</option></select></td><td><input data-f="venueIds" style="width:110px"></td><td></td><td><button class="btn s" onclick="this.closest('tr').remove()">刪除</button></td>`; }
-async function saveTeachers(){ const rows=[...new Set($("#teacherText").value.split(/\n/).map(s=>s.trim()).filter(Boolean))]; if(await run("admin",{pin:ADMIN_PIN,table:"teachers",rows},"教師名單已儲存")) renderAdmin(); }
+function teacherRow(t){ return `<tr><td><input data-f="name" value="${esc(t.name)}"></td><td><select data-f="dept">${["機械科","配管科","其他"].map(d=>`<option ${d===t.dept?"selected":""}>${d}</option>`).join("")}</select></td><td><select data-f="shift">${["日間","夜間"].map(d=>`<option ${d===t.shift?"selected":""}>${d}</option>`).join("")}</select></td><td><input type="checkbox" data-f="active" ${t.active?"checked":""} style="width:auto"></td><td><button class="btn s" onclick="this.closest('tr').remove()">刪除</button></td></tr>`; }
+function addTeacher(){ $("#teacherTable").insertAdjacentHTML("beforeend", teacherRow({name:"",dept:"機械科",shift:"日間",active:true})); }
+async function saveTeachers(){
+  const rows=[...document.querySelectorAll("#teacherTable tr")].slice(1).map(tr=>{const o={};tr.querySelectorAll("[data-f]").forEach(el=>o[el.dataset.f]=el.type==="checkbox"?el.checked:el.value.trim());return o;}).filter(t=>t.name);
+  if(await run("admin",{pin:ADMIN_PIN,table:"teachers",rows},"教師名單已儲存")) renderAdmin(); }
+async function saveClasses(){ const rows=[...new Set($("#classText").value.split(/\n/).map(s=>s.trim()).filter(Boolean))]; if(await run("admin",{pin:ADMIN_PIN,table:"classes",rows},"班級已儲存")) renderAdmin(); }
 async function saveVenues(){ const rows=readTable("#venueTable",DB.venues,()=>uid("V")).filter(v=>v.name); if(await run("admin",{pin:ADMIN_PIN,table:"venues",rows},"場地已儲存")) renderAdmin(); }
 async function saveKeys(){ const rows=readTable("#keyTable",DB.keys,()=>uid("K")).filter(k=>k.name).map(k=>({status:"in",holder:"",logId:"",since:"",...k})); if(await run("admin",{pin:ADMIN_PIN,table:"keys",rows},"鑰匙已儲存")) renderAdmin(); }
-function venueURL(v){ return location.origin+location.pathname+"?venue="+v.id; }
+function venueURL(v){ return (CFG.QR_BASE || location.origin+location.pathname)+"?venue="+v.id; }
 function renderQR(el){
   el.innerHTML = DB.venues.filter(v=>v.active).map(v=>{
     let img=""; try{ const q=qrcode(0,"M"); q.addData(venueURL(v)); q.make(); img=q.createDataURL(5,2); }catch(e){}
@@ -639,7 +681,7 @@ function backup(){ const a=document.createElement("a"); a.href=URL.createObjectU
 async function restore(inp){
   const f=inp.files[0]; if(!f) return; const d=JSON.parse(await f.text());
   if(!confirm("匯入會覆蓋目前的場地、鑰匙、紀錄與預約，確定嗎？")) return;
-  for(const t of ["venues","keys","logs","bookings","teachers"]) if(d[t]) await api("admin",{pin:ADMIN_PIN,table:t,rows:d[t]});
+  for(const t of ["venues","keys","logs","bookings","teachers","classes"]) if(d[t]) await api("admin",{pin:ADMIN_PIN,table:t,rows:d[t]});
   await refresh(true); renderAdmin(); toast("已匯入");
 }
 async function forceReturnAll(){
@@ -652,7 +694,12 @@ function resetDemo(){ if(!confirm("清除本機所有資料並恢復預設場地
 
 /* ================= 共用 ================= */
 function renderAll(){
-  $("#teacherList").innerHTML = DB.teachers.map(t=>`<option value="${esc(t)}">`).join("");
+  const act = DB.teachers.filter(t=>t.active);
+  const grp = {}; act.forEach(t=>{ const g=(t.dept||"")+(t.shift?"・"+t.shift:""); (grp[g]=grp[g]||[]).push(t.name); });
+  const topt = `<option value="">請選擇教師</option>`+Object.keys(grp).map(g=>`<optgroup label="${esc(g)}">${grp[g].map(n=>`<option>${esc(n)}</option>`).join("")}</optgroup>`).join("");
+  document.querySelectorAll(".tsel").forEach(s=>{ const v=s.value; s.innerHTML=topt; s.value=v; });
+  const copt = `<option value="">請選擇班級</option>`+DB.classes.map(c=>`<option>${esc(c)}</option>`).join("");
+  document.querySelectorAll(".csel").forEach(s=>{ const v=s.value; s.innerHTML=copt; s.value=v; });
   const cv = $("#calVenue").value;
   $("#calVenue").innerHTML = `<option value="">全部場地</option>`+DB.venues.filter(v=>v.active).map(v=>`<option value="${v.id}" ${v.id===cv?"selected":""}>${esc(v.floor+" "+v.name)}</option>`).join("");
   renderDash(); renderMine(); renderCal(); renderLogs(); if(ADMIN_PIN) renderAdmin();
